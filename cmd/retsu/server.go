@@ -14,6 +14,8 @@ import (
 
 	"github.com/suka712/retsu/internal/node"
 	"github.com/suka712/retsu/internal/server"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 )
 
 type peerList []node.Peer
@@ -50,6 +52,8 @@ func runServer(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	fs.Var(&peers, "peer", "initial member as ID=RAFT_ADDR/API_ADDR; repeat for each, including this node")
 	join := fs.Bool("join", false, "start empty and wait to be added with 'retsu cluster -add'")
 	fs.DurationVar(&cfg.ElectionTimeout, "election-timeout", time.Second, "how long to wait for a silent leader before replacing it")
+	cert := fs.String("tls-cert", "", "certificate file; with -tls-key, serves the API over TLS")
+	key := fs.String("tls-key", "", "private key file")
 	verbose := fs.Bool("v", false, "log more")
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "Runs a node. With no -peer it is a cluster of one.\nIf RETSU_TOKEN is set, clients must present it.")
@@ -82,6 +86,14 @@ func runServer(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		*apiListen = cfg.APIAddr
 	}
 
+	var extra []grpc.ServerOption
+	if *cert != "" || *key != "" {
+		creds, err := credentials.NewServerTLSFromFile(*cert, *key)
+		if err != nil {
+			return fmt.Errorf("tls: %w", err)
+		}
+		extra = append(extra, grpc.Creds(creds))
+	}
 	lis, err := net.Listen("tcp", *apiListen)
 	if err != nil {
 		return err
@@ -90,7 +102,7 @@ func runServer(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	if err != nil {
 		return err
 	}
-	api := server.New(n, os.Getenv("RETSU_TOKEN"))
+	api := server.New(n, os.Getenv("RETSU_TOKEN"), extra...)
 	failed := make(chan error, 2)
 	go func() { failed <- api.Serve(lis) }()
 	if *httpListen != "" {

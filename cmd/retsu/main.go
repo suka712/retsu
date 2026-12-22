@@ -17,6 +17,7 @@ import (
 
 	"github.com/suka712/retsu"
 	pb "github.com/suka712/retsu/api/retsuv1"
+	"google.golang.org/grpc/credentials"
 )
 
 const usage = `retsu is a distributed job queue.
@@ -34,8 +35,9 @@ const usage = `retsu is a distributed job queue.
   retsu cluster   show members, or add and remove them
   retsu bench     measure a cluster
 
-Client commands read RETSU_ADDRS (comma-separated, default 127.0.0.1:7000) and
-RETSU_TOKEN. Run any command with -h for its flags.
+Client commands read RETSU_ADDRS (comma-separated, default 127.0.0.1:7000),
+RETSU_TOKEN, and RETSU_CA, a certificate file that turns on TLS. Run any command
+with -h for its flags.
 `
 
 type command func(ctx context.Context, fs *flag.FlagSet, args []string) error
@@ -68,6 +70,13 @@ func dial() (*retsu.Client, error) {
 	var opts []retsu.Option
 	if t := os.Getenv("RETSU_TOKEN"); t != "" {
 		opts = append(opts, retsu.WithToken(t))
+	}
+	if ca := os.Getenv("RETSU_CA"); ca != "" {
+		creds, err := credentials.NewClientTLSFromFile(ca, "")
+		if err != nil {
+			return nil, fmt.Errorf("RETSU_CA: %w", err)
+		}
+		opts = append(opts, retsu.WithTLS(creds))
 	}
 	return retsu.Dial(strings.Split(addrs, ","), opts...)
 }
@@ -232,7 +241,7 @@ func cancel(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		return err
 	}
 	if len(list) == 0 {
-		return errors.New("usage: retsu cancel ID...")
+		return errors.New("cancel needs at least one job id")
 	}
 	return withClient(ctx, func(ctx context.Context, c *retsu.Client) error {
 		for _, id := range list {

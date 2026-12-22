@@ -39,8 +39,8 @@ type server struct {
 }
 
 // New returns a gRPC server for the node. If token is non-empty, callers must
-// send it as a bearer token.
-func New(n *node.Node, token string) *grpc.Server {
+// send it as a bearer token. extra can add transport credentials.
+func New(n *node.Node, token string, extra ...grpc.ServerOption) *grpc.Server {
 	opts := []grpc.ServerOption{
 		grpc.MaxRecvMsgSize(MaxRequest),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 5 * time.Second, PermitWithoutStream: true}),
@@ -49,7 +49,7 @@ func New(n *node.Node, token string) *grpc.Server {
 	if token != "" {
 		opts = append(opts, grpc.UnaryInterceptor(requireToken(token)))
 	}
-	s := grpc.NewServer(opts...)
+	s := grpc.NewServer(append(opts, extra...)...)
 	pb.RegisterRetsuServer(s, &server{n: n})
 	return s
 }
