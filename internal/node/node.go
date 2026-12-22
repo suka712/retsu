@@ -122,7 +122,14 @@ func Open(cfg Config) (n *Node, err error) {
 		return nil, fmt.Errorf("open snapshots: %w", err)
 	}
 
-	tc := &raft.NetworkTransportConfig{MaxPool: 3, Timeout: 10 * time.Second, Logger: hlog, Stream: cfg.Stream}
+	tc := &raft.NetworkTransportConfig{
+		MaxPool: 3, Timeout: 10 * time.Second, Logger: hlog, Stream: cfg.Stream,
+		// 1 turns pipelining off. In raft v1.8.0 a pipeline deadlocks if its
+		// decoder quits, on a rejected append or a newer term, while a send
+		// waits to hand over: replication to that peer stops for good and
+		// shutdown hangs. test/chaos found this.
+		MaxRPCsInFlight: 1,
+	}
 	if cfg.Stream != nil {
 		n.trans = raft.NewNetworkTransportWithConfig(tc)
 	} else {
