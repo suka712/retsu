@@ -49,6 +49,10 @@ type Config struct {
 	// fails over faster but tolerates shorter stalls.
 	ElectionTimeout time.Duration
 
+	// SegmentSize is the size of each log file, allocated in full up front. 0
+	// is 64 MiB.
+	SegmentSize int
+
 	Logger *slog.Logger
 	// Stream replaces the TCP transport, for fault injection.
 	Stream raft.StreamLayer
@@ -60,6 +64,7 @@ type Node struct {
 	raft    *raft.Raft
 	fsm     *raftFSM
 	wal     *wal.WAL
+	failed  chan error
 	trans   *raft.NetworkTransport
 	batch   *batcher
 	waiters *waiters
@@ -92,10 +97,13 @@ func Open(cfg Config) (n *Node, err error) {
 	if cfg.ElectionTimeout == 0 {
 		cfg.ElectionTimeout = time.Second
 	}
+	if cfg.SegmentSize == 0 {
+		cfg.SegmentSize = wal.DefaultSegmentSize
+	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	n = &Node{cfg: cfg, log: cfg.Logger.With("node", cfg.ID), waiters: newWaiters()}
+	n = &Node{cfg: cfg, log: cfg.Logger.With("node", cfg.ID), waiters: newWaiters(), failed: make(chan error, 1)}
 	n.fsm = &raftFSM{FSM: fsm.New(n.waiters.wake)}
 	n.metrics = newMetrics(n)
 
@@ -113,10 +121,11 @@ func Open(cfg Config) (n *Node, err error) {
 	if err := os.MkdirAll(walDir, 0o700); err != nil {
 		return nil, err
 	}
-	if n.wal, err = wal.Open(walDir, wal.WithLogger(hlog)); err != nil {
+	if n.wal, err = wal.Open(walDir, wal.WithLogger(hlog), wal.WithSegmentSize(cfg.SegmentSize)); err != nil {
 		return nil, fmt.Errorf("open log: %w", err)
 	}
 	undo = append(undo, func() { n.wal.Close() })
+	store := &failStop{WAL: n.wal, fail: func(err error) { n.failed <- err }}
 	snaps, err := raft.NewFileSnapshotStoreWithLogger(cfg.DataDir, 2, hlog)
 	if err != nil {
 		return nil, fmt.Errorf("open snapshots: %w", err)
@@ -163,7 +172,7 @@ func Open(cfg Config) (n *Node, err error) {
 	rc.Logger = hlog
 
 	if len(cfg.Peers) > 0 {
-		exists, err := raft.HasExistingState(n.wal, n.wal, snaps)
+		exists, err := raft.HasExistingState(store, store, snaps)
 		if err != nil {
 			return nil, err
 		}
@@ -172,12 +181,12 @@ func Open(cfg Config) (n *Node, err error) {
 			for _, p := range cfg.Peers {
 				members.Servers = append(members.Servers, raft.Server{ID: raft.ServerID(p.ID), Address: raft.ServerAddress(p.RaftAddr)})
 			}
-			if err := raft.BootstrapCluster(rc, n.wal, n.wal, snaps, n.trans, members); err != nil {
+			if err := raft.BootstrapCluster(rc, store, store, snaps, n.trans, members); err != nil {
 				return nil, fmt.Errorf("bootstrap: %w", err)
 			}
 		}
 	}
-	if n.raft, err = raft.NewRaft(rc, n.fsm, n.wal, n.wal, snaps, n.trans); err != nil {
+	if n.raft, err = raft.NewRaft(rc, n.fsm, store, store, snaps, n.trans); err != nil {
 		return nil, err
 	}
 
@@ -208,6 +217,10 @@ func (n *Node) Kill() error {
 	n.done.Wait()
 	return errors.Join(err, n.trans.Close(), n.wal.Close())
 }
+
+// Failed delivers an error if the node can no longer write its log. The process
+// must then exit and be restarted; see failStop.
+func (n *Node) Failed() <-chan error { return n.failed }
 
 func (n *Node) IsLeader() bool { return n.raft.State() == raft.Leader }
 

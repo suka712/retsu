@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"os"
+	"runtime/pprof"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -147,6 +149,7 @@ func (w *workload) finish() *pb.QueueInfo {
 	for {
 		qs, err := w.clients[0].Queues(ctx)
 		if err != nil {
+			pprof.Lookup("goroutine").WriteTo(os.Stderr, 2) // where is it stuck?
 			w.t.Fatalf("cluster did not recover: %v", err)
 		}
 		for _, x := range qs {

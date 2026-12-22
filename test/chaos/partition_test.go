@@ -3,8 +3,10 @@ package chaos
 import (
 	"flag"
 	"fmt"
+	"log/slog"
 	"math/rand/v2"
 	"net"
+	"os"
 	"testing"
 	"time"
 
@@ -13,7 +15,10 @@ import (
 	"google.golang.org/grpc"
 )
 
-var chaosTime = flag.Duration("chaos.time", 15*time.Second, "how long to inject faults")
+var (
+	chaosTime = flag.Duration("chaos.time", 15*time.Second, "how long to inject faults")
+	chaosLog  = flag.String("chaos.log", "", "write node logs from TestPartitions to this file")
+)
 
 type member struct {
 	cfg  node.Config
@@ -30,6 +35,14 @@ type cluster struct {
 
 func startCluster(t *testing.T, size int) *cluster {
 	c := &cluster{t: t, net: newNetwork()}
+	logger := slog.New(slog.DiscardHandler)
+	if *chaosLog != "" {
+		f, err := os.Create(*chaosLog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		logger = slog.New(slog.NewTextHandler(f, nil))
+	}
 	var peers []node.Peer
 	var streams []*streamLayer
 	var listeners []net.Listener
@@ -49,7 +62,8 @@ func startCluster(t *testing.T, size int) *cluster {
 	for i, p := range peers {
 		m := &member{cfg: node.Config{
 			ID: p.ID, DataDir: t.TempDir(), RaftAddr: p.RaftAddr, APIAddr: p.APIAddr,
-			Peers: peers, ElectionTimeout: 300 * time.Millisecond,
+			Peers: peers, ElectionTimeout: 300 * time.Millisecond, Logger: logger,
+			SegmentSize: 4 << 20, // small: exercises rotation, and spares a RAM-backed /tmp
 		}}
 		c.members = append(c.members, m)
 		c.start(m, streams[i], listeners[i])

@@ -116,6 +116,9 @@ func runServer(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	case <-ctx.Done():
 		err = nil
 	case err = <-failed:
+	case err = <-n.Failed():
+		// Leave at once, so that a healthy node takes over.
+		return fmt.Errorf("cannot write the log, stopping; is the disk full? %w", err)
 	}
 	// Hand over leadership first, so clients are redirected, not dropped.
 	cfg.Logger.Info("shutting down")
