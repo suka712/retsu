@@ -126,6 +126,7 @@ func (c *Client) Cluster(ctx context.Context) (*pb.ClusterStatusResponse, error)
 
 // AddNode admits a running, empty node to the cluster as a voter.
 func (c *Client) AddNode(ctx context.Context, id, raftAddr, apiAddr string) error {
+	defer c.rediscover()
 	_, err := call(ctx, c, 4*attemptTimeout, func(ctx context.Context, api pb.RetsuClient) (*pb.AddNodeResponse, error) {
 		return api.AddNode(ctx, &pb.AddNodeRequest{Node: &pb.Node{Id: id, RaftAddr: raftAddr, ApiAddr: apiAddr}})
 	})
@@ -134,6 +135,7 @@ func (c *Client) AddNode(ctx context.Context, id, raftAddr, apiAddr string) erro
 
 // RemoveNode takes a node out of the cluster for good.
 func (c *Client) RemoveNode(ctx context.Context, id string) error {
+	defer c.rediscover()
 	_, err := call(ctx, c, 4*attemptTimeout, func(ctx context.Context, api pb.RetsuClient) (*pb.RemoveNodeResponse, error) {
 		return api.RemoveNode(ctx, &pb.RemoveNodeRequest{Id: id})
 	})

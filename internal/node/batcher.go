@@ -14,8 +14,10 @@ const (
 	maxBatchBytes = 512 << 10
 	// pipelineDepth is how many batches may be on their way through Raft at
 	// once. While all are busy, new operations gather into the next batch, so
-	// batches grow with load and nothing waits on an artificial delay.
-	pipelineDepth = 4
+	// batches grow with load and nothing waits on an artificial delay. One would
+	// leave Raft idle between batches; more than two splits the same work into
+	// smaller batches that queue for the disk (4 was 45% slower).
+	pipelineDepth = 2
 )
 
 type proposal struct {

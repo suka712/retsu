@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	mrand "math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
@@ -46,12 +47,14 @@ const attemptTimeout = 5 * time.Second
 type Client struct {
 	opts  []grpc.DialOption
 	id    uint64
-	seeds []string
+	seeds []string // as given to Dial
 
 	mu     sync.Mutex
 	conns  map[string]*grpc.ClientConn
-	leader string // best guess; empty when unknown
-	next   int    // round-robin position in seeds
+	leader string   // best guess; empty when unknown
+	nodes  []string // seeds, then members learned from the cluster
+	next   int      // round-robin position in nodes
+	learnt time.Time
 	closed bool
 
 	seqMu    sync.Mutex
@@ -93,7 +96,7 @@ func Dial(addrs []string, opts ...Option) (*Client, error) {
 	bo := backoff.DefaultConfig
 	bo.BaseDelay, bo.MaxDelay = 50*time.Millisecond, time.Second
 	c := &Client{
-		seeds: addrs, conns: map[string]*grpc.ClientConn{},
+		seeds: addrs, nodes: addrs, conns: map[string]*grpc.ClientConn{},
 		seq: 1, low: 1, finished: map[uint64]struct{}{},
 		opts: []grpc.DialOption{
 			grpc.WithTransportCredentials(o.creds),
@@ -134,7 +137,7 @@ func (c *Client) pick() (addr string, api pb.RetsuClient, err error) {
 	}
 	addr = c.leader
 	if addr == "" {
-		addr = c.seeds[c.next%len(c.seeds)]
+		addr = c.nodes[c.next%len(c.nodes)]
 		c.next++
 	}
 	conn := c.conns[addr]
@@ -156,6 +159,48 @@ func (c *Client) setLeader(from, to string) {
 	}
 }
 
+// discoverEvery limits how stale the list of other nodes can get.
+const discoverEvery = 30 * time.Second
+
+// succeeded notes that addr leads, and now and then asks it who else there is,
+// so the client survives the loss of every address it was given.
+func (c *Client) succeeded(addr string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.leader == addr && time.Since(c.learnt) < discoverEvery {
+		return
+	}
+	c.leader, c.learnt = addr, time.Now()
+	if conn := c.conns[addr]; conn != nil {
+		go c.discover(pb.NewRetsuClient(conn))
+	}
+}
+
+// rediscover makes the next success refresh the list of nodes.
+func (c *Client) rediscover() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.learnt = time.Time{}
+}
+
+func (c *Client) discover(api pb.RetsuClient) {
+	ctx, cancel := context.WithTimeout(context.Background(), attemptTimeout)
+	defer cancel()
+	st, err := api.ClusterStatus(ctx, &pb.ClusterStatusRequest{})
+	if err != nil {
+		return // the next success tries again
+	}
+	nodes := slices.Clone(c.seeds)
+	for _, n := range st.Nodes {
+		if n.ApiAddr != "" && !slices.Contains(nodes, n.ApiAddr) {
+			nodes = append(nodes, n.ApiAddr)
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.nodes = nodes
+}
+
 // call runs f against the leader, retrying elsewhere on failures that another
 // node, or a later try, could fix.
 func call[T any](ctx context.Context, c *Client, timeout time.Duration, f func(context.Context, pb.RetsuClient) (T, error)) (T, error) {
@@ -170,7 +215,7 @@ func call[T any](ctx context.Context, c *Client, timeout time.Duration, f func(c
 		res, err := f(actx, api)
 		cancel()
 		if err == nil {
-			c.setLeader(addr, addr)
+			c.succeeded(addr)
 			return res, nil
 		}
 		if ctx.Err() != nil {
