@@ -16,7 +16,12 @@ import (
 	pb "github.com/suka712/retsu/api/retsuv1"
 )
 
-const queueName = "chaos"
+const (
+	queueName = "chaos"
+	// maxBacklog pauses producers, so that the queue drains soon after they
+	// stop however long the test ran.
+	maxBacklog = 2000
+)
 
 // workload enqueues numbered jobs and handles them, recording what the cluster
 // promised and what it delivered.
@@ -36,7 +41,6 @@ type workload struct {
 	succeeded map[int]bool
 	tokens    map[uint64]bool
 	total     int
-	acks      []time.Time // when each enqueue was acknowledged
 }
 
 func startWorkload(t *testing.T, addrs []string) *workload {
@@ -72,6 +76,13 @@ func startWorkload(t *testing.T, addrs []string) *workload {
 
 func (w *workload) produce(ctx context.Context, c *retsu.Client) {
 	for ctx.Err() == nil {
+		w.mu.Lock()
+		full := len(w.accepted)-len(w.succeeded) > maxBacklog
+		w.mu.Unlock()
+		if full {
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
 		n := int(w.next.Add(1))
 		// Not ctx: every enqueue started is seen through.
 		ectx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -83,7 +94,6 @@ func (w *workload) produce(ctx context.Context, c *retsu.Client) {
 			w.t.Logf("enqueue %d: %v", n, err)
 		} else {
 			w.accepted[n] = r.ID
-			w.acks = append(w.acks, time.Now())
 		}
 		w.mu.Unlock()
 		time.Sleep(rand.N(10 * time.Millisecond))

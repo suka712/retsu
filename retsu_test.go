@@ -256,9 +256,7 @@ func TestAbandonedLongPollLosesNoJobs(t *testing.T) {
 	}
 	eventually(t, "every job is available again", func() bool {
 		qs, _ := c.Queues(ctx)
-		t.Log(qs[0].Ready, qs[0].Leased, qs[0].Scheduled)
-		time.Sleep(3 * time.Second)
-		return qs[0].Ready == 50
+		return len(qs) == 1 && qs[0].Ready == 50
 	})
 }
 
