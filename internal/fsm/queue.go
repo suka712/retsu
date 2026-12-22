@@ -1,0 +1,161 @@
+package fsm
+
+import pb "github.com/suka712/retsu/api/retsuv1"
+
+const (
+	// Priorities is the number of priority levels.
+	Priorities = 10
+
+	DefaultMaxAttempts   = 10
+	DefaultBackoffBaseMs = 1_000
+	DefaultBackoffMaxMs  = 10 * 60_000
+	DefaultRetentionMs   = 7 * 24 * 3_600_000
+)
+
+type job struct {
+	timer       // lease expiry, scheduled time or dead-letter purge time
+	q           *queue
+	kind        string
+	payload     []byte
+	uniq        *unique
+	lastError   string
+	worker      string
+	schedule    string
+	enqueuedAt  int64
+	token       uint64
+	attempt     uint32
+	maxAttempts uint32
+	priority    uint8
+	state       pb.JobState // unspecified once the job has been removed
+}
+
+type unique struct {
+	timer
+	q     *queue
+	key   string
+	until int64
+	jobID uint64
+	live  bool // the job still holds the key regardless of until
+}
+
+type queue struct {
+	name   string
+	cfg    *pb.QueueConfig
+	ready  [Priorities]deque
+	uniq   map[string]*unique
+	counts [5]uint64 // by JobState
+
+	enqueued, completed, retried, died, expired uint64
+}
+
+func withDefaults(c *pb.QueueConfig) *pb.QueueConfig {
+	out := &pb.QueueConfig{
+		MaxAttempts:     c.GetMaxAttempts(),
+		BackoffBaseMs:   c.GetBackoffBaseMs(),
+		BackoffMaxMs:    c.GetBackoffMaxMs(),
+		MaxInFlight:     c.GetMaxInFlight(),
+		Paused:          c.GetPaused(),
+		DeadRetentionMs: c.GetDeadRetentionMs(),
+	}
+	if out.MaxAttempts == 0 {
+		out.MaxAttempts = DefaultMaxAttempts
+	}
+	if out.BackoffBaseMs <= 0 {
+		out.BackoffBaseMs = DefaultBackoffBaseMs
+	}
+	if out.BackoffMaxMs <= 0 {
+		out.BackoffMaxMs = DefaultBackoffMaxMs
+	}
+	if out.DeadRetentionMs <= 0 {
+		out.DeadRetentionMs = DefaultRetentionMs
+	}
+	return out
+}
+
+// available is how many jobs could be leased right now.
+func (q *queue) available() int {
+	if q.cfg.Paused {
+		return 0
+	}
+	n := q.counts[pb.JobState_JOB_STATE_READY]
+	if limit := uint64(q.cfg.MaxInFlight); limit > 0 {
+		leased := q.counts[pb.JobState_JOB_STATE_LEASED]
+		if leased >= limit {
+			return 0
+		}
+		n = min(n, limit-leased)
+	}
+	return int(n)
+}
+
+// pop takes the oldest ready job of the highest priority.
+func (q *queue) pop() *job {
+	for p := Priorities - 1; p >= 0; p-- {
+		for {
+			j := q.ready[p].popFront()
+			if j == nil {
+				break
+			}
+			if j.state == pb.JobState_JOB_STATE_READY {
+				return j
+			}
+			// Cancelled while waiting; its slot is reclaimed here.
+		}
+	}
+	return nil
+}
+
+func (q *queue) info() *pb.QueueInfo {
+	return &pb.QueueInfo{
+		Name: q.name, Config: withDefaults(q.cfg),
+		Ready:         q.counts[pb.JobState_JOB_STATE_READY],
+		Scheduled:     q.counts[pb.JobState_JOB_STATE_SCHEDULED],
+		Leased:        q.counts[pb.JobState_JOB_STATE_LEASED],
+		Dead:          q.counts[pb.JobState_JOB_STATE_DEAD],
+		EnqueuedTotal: q.enqueued, CompletedTotal: q.completed,
+		RetriedTotal: q.retried, DeadTotal: q.died, ExpiredTotal: q.expired,
+	}
+}
+
+// deque is a growable ring buffer.
+type deque struct {
+	buf  []*job
+	head int
+	n    int
+}
+
+func (d *deque) resize(size int) {
+	buf := make([]*job, size)
+	for i := range d.n {
+		buf[i] = d.buf[(d.head+i)&(len(d.buf)-1)]
+	}
+	d.buf, d.head = buf, 0
+}
+
+func (d *deque) pushBack(j *job) {
+	if d.n == len(d.buf) {
+		d.resize(max(8, 2*d.n))
+	}
+	d.buf[(d.head+d.n)&(len(d.buf)-1)] = j
+	d.n++
+}
+
+func (d *deque) popFront() *job {
+	if d.n == 0 {
+		return nil
+	}
+	j := d.buf[d.head]
+	d.buf[d.head] = nil
+	d.head = (d.head + 1) & (len(d.buf) - 1)
+	d.n--
+	if len(d.buf) > 1024 && d.n < len(d.buf)/4 {
+		d.resize(len(d.buf) / 2)
+	}
+	return j
+}
+
+func (d *deque) each(f func(*job)) {
+	for i := range d.n {
+		f(d.buf[(d.head+i)&(len(d.buf)-1)])
+	}
+}

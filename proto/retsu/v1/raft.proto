@@ -1,0 +1,86 @@
+syntax = "proto3";
+
+package retsu.v1;
+
+import "retsu/v1/retsu.proto";
+
+option go_package = "github.com/suka712/retsu/api/retsuv1;retsuv1";
+
+// Command is one Raft log entry: a batch of operations that share a timestamp
+// chosen by the leader. State machines never read a clock of their own.
+message Command {
+  int64 now_ms = 1;
+  repeated Op ops = 2;
+}
+
+message Op {
+  oneof op {
+    EnqueueRequest enqueue = 1;
+    LeaseRequest lease = 2;
+    SettleRequest settle = 3;
+    CancelJobRequest cancel = 4;
+    PutQueueRequest put_queue = 5;
+    DeadRequest requeue_dead = 6;
+    DeadRequest purge_dead = 7;
+    // next_ms is filled in by the leader.
+    Schedule put_schedule = 8;
+    DeleteScheduleRequest delete_schedule = 9;
+    FireSchedule fire = 10;
+    Tick tick = 11;
+    Node put_node = 12;
+    string remove_node = 13;
+  }
+}
+
+// Tick only advances the clock, which runs any timers that came due.
+message Tick {}
+
+// FireSchedule takes effect only if the schedule's next_ms still equals at_ms.
+message FireSchedule {
+  string name = 1;
+  int64 at_ms = 2;
+  int64 next_ms = 3;
+}
+
+// Snapshot record types, written as a length-delimited stream.
+message SnapshotRecord {
+  oneof record {
+    SnapshotHeader header = 1;
+    QueueInfo queue = 2;
+    Job job = 3;
+    Schedule schedule = 4;
+    SnapshotSession session = 5;
+    Node node = 6;
+    SnapshotUnique unique = 7;
+    // Marks a complete snapshot.
+    uint64 end_count = 8;
+  }
+}
+
+message SnapshotHeader {
+  int64 now_ms = 1;
+  uint64 next_id = 2;
+  uint64 next_token = 3;
+}
+
+message SnapshotUnique {
+  string queue = 1;
+  string key = 2;
+  uint64 job_id = 3;
+  int64 until_ms = 4;
+}
+
+message SnapshotSession {
+  uint64 client_id = 1;
+  uint64 ack_below = 2;
+  int64 last_seen_ms = 3;
+  repeated SnapshotReply replies = 4;
+}
+
+message SnapshotReply {
+  uint64 seq = 1;
+  oneof reply {
+    EnqueueResponse enqueue = 2;
+    SettleResponse settle = 3;
+  }
+}

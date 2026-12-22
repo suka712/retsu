@@ -1,0 +1,101 @@
+package node
+
+import (
+	"github.com/hashicorp/raft"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+)
+
+type metrics struct {
+	registry *prometheus.Registry
+	batchOps prometheus.Histogram
+	commit   prometheus.Histogram
+	node     *Node
+}
+
+var (
+	queueLabels = []string{"queue"}
+	descJobs    = prometheus.NewDesc("retsu_queue_jobs", "Jobs in the queue, by state.", []string{"queue", "state"}, nil)
+	descEvents  = map[string]*prometheus.Desc{}
+	descLeader  = prometheus.NewDesc("retsu_raft_leader", "1 if this node is the leader.", nil, nil)
+	descTerm    = prometheus.NewDesc("retsu_raft_term", "Current Raft term.", nil, nil)
+	descCommit  = prometheus.NewDesc("retsu_raft_commit_index", "Highest log index known to be committed.", nil, nil)
+	descApplied = prometheus.NewDesc("retsu_raft_applied_index", "Highest log index applied locally.", nil, nil)
+	descFires   = prometheus.NewDesc("retsu_schedule_fires_total", "Schedule fires, by outcome.", []string{"schedule", "outcome"}, nil)
+	descNext    = prometheus.NewDesc("retsu_schedule_next_timestamp_seconds", "When the schedule next fires.", []string{"schedule"}, nil)
+)
+
+func init() {
+	for name, help := range map[string]string{
+		"enqueued":  "Jobs accepted.",
+		"completed": "Jobs acknowledged.",
+		"retried":   "Failed attempts that were rescheduled.",
+		"dead":      "Jobs moved to the dead-letter queue.",
+		"expired":   "Leases that ran out.",
+	} {
+		descEvents[name] = prometheus.NewDesc("retsu_queue_"+name+"_total", help, queueLabels, nil)
+	}
+}
+
+func newMetrics(n *Node) *metrics {
+	m := &metrics{
+		registry: prometheus.NewRegistry(), node: n,
+		batchOps: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name: "retsu_batch_ops", Help: "Operations per Raft log entry.",
+			Buckets: prometheus.ExponentialBuckets(1, 2, 12),
+		}),
+		commit: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name: "retsu_commit_seconds", Help: "Time to replicate and apply one log entry.",
+			Buckets: prometheus.ExponentialBuckets(0.00025, 2, 15),
+		}),
+	}
+	m.registry.MustRegister(m, m.batchOps, m.commit, collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	return m
+}
+
+// Registry holds this node's metrics.
+func (n *Node) Registry() *prometheus.Registry { return n.metrics.registry }
+
+func (m *metrics) Describe(ch chan<- *prometheus.Desc) {
+	prometheus.DescribeByCollect(m, ch)
+}
+
+// Collect reads queue totals from the replicated state, so they survive
+// restarts and failovers and every node reports the same series.
+func (m *metrics) Collect(ch chan<- prometheus.Metric) {
+	gauge := func(d *prometheus.Desc, v float64, labels ...string) {
+		ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, labels...)
+	}
+	count := func(d *prometheus.Desc, v uint64, labels ...string) {
+		ch <- prometheus.MustNewConstMetric(d, prometheus.CounterValue, float64(v), labels...)
+	}
+	for _, q := range m.node.fsm.Queues() {
+		gauge(descJobs, float64(q.Ready), q.Name, "ready")
+		gauge(descJobs, float64(q.Scheduled), q.Name, "scheduled")
+		gauge(descJobs, float64(q.Leased), q.Name, "leased")
+		gauge(descJobs, float64(q.Dead), q.Name, "dead")
+		count(descEvents["enqueued"], q.EnqueuedTotal, q.Name)
+		count(descEvents["completed"], q.CompletedTotal, q.Name)
+		count(descEvents["retried"], q.RetriedTotal, q.Name)
+		count(descEvents["dead"], q.DeadTotal, q.Name)
+		count(descEvents["expired"], q.ExpiredTotal, q.Name)
+	}
+	for _, s := range m.node.fsm.Schedules() {
+		count(descFires, s.FiredTotal, s.Name, "fired")
+		count(descFires, s.SkippedTotal, s.Name, "skipped")
+		gauge(descNext, float64(s.NextMs)/1000, s.Name)
+	}
+	r := m.node.raft
+	if r == nil { // registered before Raft starts
+		return
+	}
+	leader := 0.0
+	if r.State() == raft.Leader {
+		leader = 1
+	}
+	gauge(descLeader, leader)
+	gauge(descTerm, float64(r.CurrentTerm()))
+	gauge(descCommit, float64(r.CommitIndex()))
+	gauge(descApplied, float64(r.AppliedIndex()))
+}

@@ -1,0 +1,94 @@
+package node
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"time"
+	_ "time/tzdata" // schedules must not depend on the host's zone files
+
+	"github.com/robfig/cron/v3"
+	pb "github.com/suka712/retsu/api/retsuv1"
+)
+
+// timerResolution is how often the leader looks for due work.
+const timerResolution = 10 * time.Millisecond
+
+// lead does the leader's background work until ctx ends.
+func (n *Node) lead(ctx context.Context) {
+	// Catch up with everything earlier leaders committed before acting on it.
+	if err := n.raft.Barrier(30 * time.Second).Error(); err != nil {
+		n.log.Debug("barrier", "err", err)
+		return
+	}
+	n.registerNodes(ctx)
+	t := time.NewTicker(timerResolution)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		now := time.Now().UnixMilli()
+		for _, s := range n.fsm.DueSchedules(now) {
+			n.fire(ctx, s, now)
+		}
+		// Any command advances the clock, so an explicit tick is only needed
+		// when nothing else has done so. Loop: one tick expires a bounded batch.
+		for at, ok := n.fsm.NextTimer(); ok && at <= now; at, ok = n.fsm.NextTimer() {
+			if _, err := n.Propose(ctx, &pb.Op{Op: &pb.Op_Tick{Tick: &pb.Tick{}}}); err != nil {
+				break
+			}
+		}
+	}
+}
+
+func (n *Node) registerNodes(ctx context.Context) {
+	known := n.fsm.Nodes()
+	put := func(p *pb.Node) {
+		if _, err := n.Propose(ctx, &pb.Op{Op: &pb.Op_PutNode{PutNode: p}}); err != nil {
+			n.log.Debug("register node", "id", p.Id, "err", err)
+		}
+	}
+	if me := known[n.cfg.ID]; me == nil || me.ApiAddr != n.cfg.APIAddr {
+		put(&pb.Node{Id: n.cfg.ID, RaftAddr: n.cfg.RaftAddr, ApiAddr: n.cfg.APIAddr})
+	}
+	for _, p := range n.cfg.Peers {
+		if known[p.ID] == nil && p.ID != n.cfg.ID {
+			put(&pb.Node{Id: p.ID, RaftAddr: p.RaftAddr, ApiAddr: p.APIAddr})
+		}
+	}
+}
+
+func (n *Node) fire(ctx context.Context, s *pb.Schedule, now int64) {
+	// Counting from now, not from the missed time, collapses fires missed
+	// during an outage into this one.
+	next, err := NextFire(s.Cron, s.Timezone, time.UnixMilli(now))
+	if err != nil {
+		n.log.Error("schedule disabled", "name", s.Name, "err", err)
+		next = math.MaxInt64
+	}
+	op := &pb.Op{Op: &pb.Op_Fire{Fire: &pb.FireSchedule{Name: s.Name, AtMs: s.NextMs, NextMs: next}}}
+	if _, err := n.Propose(ctx, op); err != nil {
+		n.log.Debug("fire", "name", s.Name, "err", err)
+	}
+}
+
+// NextFire returns the first time after t, in Unix milliseconds, that spec
+// matches in the given zone.
+func NextFire(spec, zone string, t time.Time) (int64, error) {
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return 0, err
+	}
+	s, err := cron.ParseStandard(spec)
+	if err != nil {
+		return 0, err
+	}
+	next := s.Next(t.In(loc))
+	if next.IsZero() {
+		return 0, fmt.Errorf("schedule %q never fires", spec)
+	}
+	return next.UnixMilli(), nil
+}

@@ -1,0 +1,300 @@
+syntax = "proto3";
+
+package retsu.v1;
+
+option go_package = "github.com/suka712/retsu/api/retsuv1;retsuv1";
+
+// Retsu is the client-facing API. Every mutating call must reach the leader;
+// other nodes answer FAILED_PRECONDITION with a NotLeader detail naming it.
+service Retsu {
+  rpc Enqueue(EnqueueRequest) returns (EnqueueResponse);
+  rpc Lease(LeaseRequest) returns (LeaseResponse);
+  rpc Settle(SettleRequest) returns (SettleResponse);
+
+  rpc GetJob(GetJobRequest) returns (Job);
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
+  rpc CancelJob(CancelJobRequest) returns (CancelJobResponse);
+
+  rpc PutQueue(PutQueueRequest) returns (PutQueueResponse);
+  rpc ListQueues(ListQueuesRequest) returns (ListQueuesResponse);
+  rpc RequeueDead(DeadRequest) returns (DeadResponse);
+  rpc PurgeDead(DeadRequest) returns (DeadResponse);
+
+  rpc PutSchedule(PutScheduleRequest) returns (Schedule);
+  rpc DeleteSchedule(DeleteScheduleRequest) returns (DeleteScheduleResponse);
+  rpc ListSchedules(ListSchedulesRequest) returns (ListSchedulesResponse);
+
+  rpc ClusterStatus(ClusterStatusRequest) returns (ClusterStatusResponse);
+  rpc AddNode(AddNodeRequest) returns (AddNodeResponse);
+  rpc RemoveNode(RemoveNodeRequest) returns (RemoveNodeResponse);
+}
+
+// Session makes retries of one logical request apply once. seq must be unique
+// per client; every seq below ack_below has been answered and may be forgotten.
+message Session {
+  fixed64 client_id = 1;
+  uint64 seq = 2;
+  uint64 ack_below = 3;
+}
+
+enum JobState {
+  JOB_STATE_UNSPECIFIED = 0;
+  JOB_STATE_READY = 1;
+  JOB_STATE_SCHEDULED = 2;
+  JOB_STATE_LEASED = 3;
+  JOB_STATE_DEAD = 4;
+}
+
+message NewJob {
+  string queue = 1;
+  string kind = 2;
+  bytes payload = 3;
+  // 0 (lowest) to 9 (highest).
+  uint32 priority = 4;
+  // Not leased before now + delay_ms.
+  int64 delay_ms = 5;
+  // Absolute alternative to delay_ms.
+  int64 run_at_ms = 6;
+  // Overrides the queue's value when non-zero.
+  uint32 max_attempts = 7;
+  // While held, further enqueues with this key in this queue return the
+  // original job. Held until the job completes, is cancelled or dies, and for
+  // at least unique_ttl_ms from enqueue.
+  string unique_key = 8;
+  int64 unique_ttl_ms = 9;
+}
+
+message EnqueueRequest {
+  Session session = 1;
+  repeated NewJob jobs = 2;
+}
+
+message Enqueued {
+  uint64 id = 1;
+  bool duplicate = 2;
+}
+
+message EnqueueResponse {
+  repeated Enqueued jobs = 1;
+}
+
+message LeaseRequest {
+  string queue = 1;
+  string worker = 2;
+  uint32 max_jobs = 3;
+  int64 lease_ms = 4;
+  // How long to wait for a job if none is ready.
+  int64 wait_ms = 5;
+}
+
+message LeaseResponse {
+  repeated LeasedJob jobs = 1;
+}
+
+message LeasedJob {
+  uint64 id = 1;
+  // Fencing token: strictly increases across all leases ever granted.
+  uint64 token = 2;
+  string kind = 3;
+  bytes payload = 4;
+  uint32 priority = 5;
+  uint32 attempt = 6;
+  uint32 max_attempts = 7;
+  int64 enqueued_at_ms = 8;
+  int64 lease_until_ms = 9;
+}
+
+message Settlement {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    // Done; the job is removed.
+    ACTION_ACK = 1;
+    // Failed; retry with backoff, or dead-letter once attempts run out.
+    ACTION_NACK = 2;
+    // Failed for good; dead-letter now.
+    ACTION_KILL = 3;
+    // Extend the lease to now + duration_ms.
+    ACTION_EXTEND = 4;
+    // Hand back unprocessed; does not consume an attempt.
+    ACTION_RELEASE = 5;
+  }
+  uint64 id = 1;
+  uint64 token = 2;
+  Action action = 3;
+  string error = 4;
+  // EXTEND: new lease length. NACK: overrides backoff when non-zero.
+  int64 duration_ms = 5;
+}
+
+message SettleRequest {
+  Session session = 1;
+  repeated Settlement settlements = 2;
+}
+
+message SettleResponse {
+  // One per settlement. False means the lease was no longer held.
+  repeated bool ok = 1;
+}
+
+message Job {
+  uint64 id = 1;
+  string queue = 2;
+  string kind = 3;
+  bytes payload = 4;
+  uint32 priority = 5;
+  JobState state = 6;
+  uint32 attempt = 7;
+  uint32 max_attempts = 8;
+  int64 enqueued_at_ms = 9;
+  // SCHEDULED: when it becomes ready. LEASED: lease expiry. DEAD: purge time.
+  int64 due_ms = 10;
+  string last_error = 11;
+  string worker = 12;
+  uint64 token = 13;
+  string unique_key = 14;
+  string schedule = 15;
+}
+
+message GetJobRequest {
+  uint64 id = 1;
+}
+
+message ListJobsRequest {
+  string queue = 1;
+  JobState state = 2;
+  uint32 limit = 3;
+  // Return jobs with a larger id.
+  uint64 after_id = 4;
+}
+
+message ListJobsResponse {
+  repeated Job jobs = 1;
+}
+
+message CancelJobRequest {
+  uint64 id = 1;
+}
+
+message CancelJobResponse {}
+
+message QueueConfig {
+  uint32 max_attempts = 1;
+  int64 backoff_base_ms = 2;
+  int64 backoff_max_ms = 3;
+  // Cap on concurrently leased jobs; 0 is unlimited.
+  uint32 max_in_flight = 4;
+  bool paused = 5;
+  // How long dead jobs are kept.
+  int64 dead_retention_ms = 6;
+}
+
+message PutQueueRequest {
+  string name = 1;
+  QueueConfig config = 2;
+}
+
+message PutQueueResponse {}
+
+message QueueInfo {
+  string name = 1;
+  QueueConfig config = 2;
+  uint64 ready = 3;
+  uint64 scheduled = 4;
+  uint64 leased = 5;
+  uint64 dead = 6;
+  uint64 enqueued_total = 7;
+  uint64 completed_total = 8;
+  uint64 retried_total = 9;
+  uint64 dead_total = 10;
+  uint64 expired_total = 11;
+}
+
+message ListQueuesRequest {}
+
+message ListQueuesResponse {
+  repeated QueueInfo queues = 1;
+}
+
+message DeadRequest {
+  string queue = 1;
+  // Empty selects every dead job in the queue.
+  repeated uint64 ids = 2;
+}
+
+message DeadResponse {
+  uint64 affected = 1;
+}
+
+message PutScheduleRequest {
+  string name = 1;
+  // Five-field cron, or @daily, @every 5m and so on.
+  string cron = 2;
+  // IANA name; empty is UTC.
+  string timezone = 3;
+  // What to enqueue on each fire. Delay fields are ignored.
+  NewJob job = 4;
+  // Skip a fire while the previous fire's job still exists and is not dead.
+  bool skip_if_running = 5;
+}
+
+message Schedule {
+  string name = 1;
+  string cron = 2;
+  string timezone = 3;
+  NewJob job = 4;
+  bool skip_if_running = 5;
+  int64 next_ms = 6;
+  int64 last_ms = 7;
+  uint64 last_job_id = 8;
+  uint64 fired_total = 9;
+  uint64 skipped_total = 10;
+}
+
+message DeleteScheduleRequest {
+  string name = 1;
+}
+
+message DeleteScheduleResponse {}
+
+message ListSchedulesRequest {}
+
+message ListSchedulesResponse {
+  repeated Schedule schedules = 1;
+}
+
+message Node {
+  string id = 1;
+  string raft_addr = 2;
+  string api_addr = 3;
+  bool leader = 4;
+  bool voter = 5;
+}
+
+message ClusterStatusRequest {}
+
+message ClusterStatusResponse {
+  string node_id = 1;
+  string state = 2;
+  uint64 term = 3;
+  uint64 last_index = 4;
+  uint64 commit_index = 5;
+  uint64 applied_index = 6;
+  repeated Node nodes = 7;
+}
+
+message AddNodeRequest {
+  Node node = 1;
+}
+
+message AddNodeResponse {}
+
+message RemoveNodeRequest {
+  string id = 1;
+}
+
+message RemoveNodeResponse {}
+
+// NotLeader is attached to FAILED_PRECONDITION errors.
+message NotLeader {
+  string leader_api_addr = 1;
+}

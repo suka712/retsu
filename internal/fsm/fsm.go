@@ -1,0 +1,482 @@
+// Package fsm is Retsu's replicated state machine.
+//
+// Every replica applies the same commands in the same order and must end up in
+// the same state, so nothing here may read a clock, use randomness or depend on
+// map iteration order. Time arrives inside commands, stamped by the leader.
+package fsm
+
+import (
+	"errors"
+	"slices"
+	"sync"
+
+	"github.com/hashicorp/raft"
+	pb "github.com/suka712/retsu/api/retsuv1"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	// SessionTTLMs is how long an idle client's replies are remembered.
+	SessionTTLMs = 15 * 60_000
+	// timerBudget bounds expiries handled per command, so a million jobs
+	// falling due together cannot stall the apply loop. The leader keeps
+	// ticking until none are left.
+	timerBudget = 4096
+	// leaseBytes stops a lease from growing past what fits in one reply.
+	leaseBytes = 2 << 20
+	// maxErrorLen bounds the failure message stored with a job.
+	maxErrorLen = 2048
+)
+
+var (
+	ErrNotFound     = errors.New("not found")
+	ErrStaleSession = errors.New("request was already answered")
+)
+
+// Result is what applying one operation produced.
+type Result struct {
+	Msg proto.Message
+	Err error
+}
+
+type schedule struct{ *pb.Schedule }
+
+type FSM struct {
+	mu        sync.RWMutex
+	now       int64
+	nextID    uint64
+	nextToken uint64
+	jobs      map[uint64]*job
+	queues    map[string]*queue
+	schedules map[string]schedule
+	sessions  map[uint64]*session
+	nodes     map[string]*pb.Node
+
+	jobTimers     timerHeap[*job]
+	uniqTimers    timerHeap[*unique]
+	sessionTimers timerHeap[*session]
+
+	touched map[*queue]struct{}
+	onReady func(queue string, available int)
+}
+
+// New returns an empty state machine. onReady, if set, is called after a
+// command for each queue it changed that has jobs to lease. It runs on the
+// apply goroutine and must not block.
+func New(onReady func(queue string, available int)) *FSM {
+	f := &FSM{onReady: onReady}
+	f.reset()
+	return f
+}
+
+func (f *FSM) reset() {
+	f.now, f.nextID, f.nextToken = 0, 1, 1
+	f.jobs = map[uint64]*job{}
+	f.queues = map[string]*queue{}
+	f.schedules = map[string]schedule{}
+	f.sessions = map[uint64]*session{}
+	f.nodes = map[string]*pb.Node{}
+	f.jobTimers = timerHeap[*job]{}
+	f.uniqTimers = timerHeap[*unique]{}
+	f.sessionTimers = timerHeap[*session]{}
+	f.touched = map[*queue]struct{}{}
+}
+
+// Apply implements raft.FSM. It returns []Result, one per operation.
+func (f *FSM) Apply(l *raft.Log) any {
+	if l.Type != raft.LogCommand {
+		return nil
+	}
+	var cmd pb.Command
+	if err := proto.Unmarshal(l.Data, &cmd); err != nil {
+		// Skipping would silently diverge from replicas that could read it.
+		panic("retsu: unreadable log entry: " + err.Error())
+	}
+	return f.ApplyCommand(&cmd)
+}
+
+func (f *FSM) ApplyCommand(cmd *pb.Command) []Result {
+	type wake struct {
+		name string
+		n    int
+	}
+	var wakes []wake
+
+	f.mu.Lock()
+	// A new leader's clock may trail the old one's; time never goes back.
+	f.now = max(f.now, cmd.NowMs)
+	f.runTimers()
+	results := make([]Result, len(cmd.Ops))
+	for i, op := range cmd.Ops {
+		results[i] = f.applyOp(op)
+	}
+	for q := range f.touched {
+		if n := q.available(); n > 0 && f.onReady != nil {
+			wakes = append(wakes, wake{q.name, n})
+		}
+	}
+	clear(f.touched)
+	f.mu.Unlock()
+
+	for _, w := range wakes {
+		f.onReady(w.name, w.n)
+	}
+	return results
+}
+
+func (f *FSM) applyOp(op *pb.Op) Result {
+	switch o := op.Op.(type) {
+	case *pb.Op_Enqueue:
+		return f.once(o.Enqueue.Session, func() proto.Message { return f.enqueue(o.Enqueue) })
+	case *pb.Op_Lease:
+		return Result{Msg: f.lease(o.Lease)}
+	case *pb.Op_Settle:
+		return f.once(o.Settle.Session, func() proto.Message { return f.settle(o.Settle) })
+	case *pb.Op_Cancel:
+		j := f.jobs[o.Cancel.Id]
+		if j == nil {
+			return Result{Err: ErrNotFound}
+		}
+		f.removeJob(j)
+		return Result{Msg: &pb.CancelJobResponse{}}
+	case *pb.Op_PutQueue:
+		q := f.queue(o.PutQueue.Name)
+		q.cfg = withDefaults(o.PutQueue.Config)
+		f.touched[q] = struct{}{}
+		return Result{Msg: &pb.PutQueueResponse{}}
+	case *pb.Op_RequeueDead:
+		return f.eachDead(o.RequeueDead, func(j *job) {
+			j.attempt = 0
+			f.setState(j, pb.JobState_JOB_STATE_READY, 0)
+		})
+	case *pb.Op_PurgeDead:
+		return f.eachDead(o.PurgeDead, f.removeJob)
+	case *pb.Op_PutSchedule:
+		return Result{Msg: f.putSchedule(o.PutSchedule)}
+	case *pb.Op_DeleteSchedule:
+		if _, ok := f.schedules[o.DeleteSchedule.Name]; !ok {
+			return Result{Err: ErrNotFound}
+		}
+		delete(f.schedules, o.DeleteSchedule.Name)
+		return Result{Msg: &pb.DeleteScheduleResponse{}}
+	case *pb.Op_Fire:
+		f.fire(o.Fire)
+		return Result{}
+	case *pb.Op_PutNode:
+		f.nodes[o.PutNode.Id] = o.PutNode
+		return Result{Msg: &pb.AddNodeResponse{}}
+	case *pb.Op_RemoveNode:
+		delete(f.nodes, o.RemoveNode)
+		return Result{Msg: &pb.RemoveNodeResponse{}}
+	}
+	return Result{} // Tick: advancing the clock was the point.
+}
+
+func (f *FSM) queue(name string) *queue {
+	q := f.queues[name]
+	if q == nil {
+		q = &queue{name: name, cfg: withDefaults(nil), uniq: map[string]*unique{}}
+		f.queues[name] = q
+	}
+	return q
+}
+
+// setState moves a job between states, keeping the counters, ready lists and
+// timers in step. due is ignored for READY.
+func (f *FSM) setState(j *job, s pb.JobState, due int64) {
+	if j.state != pb.JobState_JOB_STATE_UNSPECIFIED {
+		j.q.counts[j.state]--
+	}
+	j.state = s
+	if s != pb.JobState_JOB_STATE_UNSPECIFIED {
+		j.q.counts[s]++
+	}
+	if s != pb.JobState_JOB_STATE_LEASED {
+		j.token, j.worker = 0, ""
+	}
+	switch s {
+	case pb.JobState_JOB_STATE_READY:
+		f.jobTimers.remove(j)
+		j.q.ready[j.priority].pushBack(j)
+	case pb.JobState_JOB_STATE_UNSPECIFIED:
+		f.jobTimers.remove(j)
+	default:
+		f.jobTimers.set(j, due)
+	}
+	f.touched[j.q] = struct{}{}
+}
+
+func (f *FSM) removeJob(j *job) {
+	f.setState(j, pb.JobState_JOB_STATE_UNSPECIFIED, 0)
+	f.releaseUnique(j)
+	delete(f.jobs, j.id)
+}
+
+func (f *FSM) releaseUnique(j *job) {
+	u := j.uniq
+	if u == nil {
+		return
+	}
+	j.uniq, u.live = nil, false
+	if u.until > f.now {
+		f.uniqTimers.set(u, u.until)
+	} else {
+		delete(u.q.uniq, u.key)
+	}
+}
+
+func (f *FSM) kill(j *job) {
+	j.q.died++
+	f.setState(j, pb.JobState_JOB_STATE_DEAD, f.now+j.q.cfg.DeadRetentionMs)
+	// A dead job must not block fresh work that uses the same key.
+	f.releaseUnique(j)
+}
+
+func (f *FSM) enqueue(r *pb.EnqueueRequest) *pb.EnqueueResponse {
+	out := make([]*pb.Enqueued, len(r.Jobs))
+	for i, n := range r.Jobs {
+		out[i] = f.enqueueOne(n, "")
+	}
+	return &pb.EnqueueResponse{Jobs: out}
+}
+
+func (f *FSM) enqueueOne(n *pb.NewJob, schedule string) *pb.Enqueued {
+	q := f.queue(n.Queue)
+	if n.UniqueKey != "" {
+		if u := q.uniq[n.UniqueKey]; u != nil {
+			return &pb.Enqueued{Id: u.jobID, Duplicate: true}
+		}
+	}
+	j := &job{
+		timer: timer{id: f.nextID}, q: q,
+		kind: n.Kind, payload: n.Payload, schedule: schedule,
+		priority: uint8(min(n.Priority, Priorities-1)), maxAttempts: n.MaxAttempts,
+		enqueuedAt: f.now,
+	}
+	f.nextID++
+	f.jobs[j.id] = j
+	q.enqueued++
+	if n.UniqueKey != "" {
+		j.uniq = &unique{
+			timer: timer{id: j.id}, q: q, key: n.UniqueKey,
+			until: f.now + n.UniqueTtlMs, jobID: j.id, live: true,
+		}
+		q.uniq[n.UniqueKey] = j.uniq
+	}
+	if due := max(n.RunAtMs, f.now+n.DelayMs); due > f.now {
+		f.setState(j, pb.JobState_JOB_STATE_SCHEDULED, due)
+	} else {
+		f.setState(j, pb.JobState_JOB_STATE_READY, 0)
+	}
+	return &pb.Enqueued{Id: j.id}
+}
+
+func (j *job) attemptLimit() uint32 {
+	if j.maxAttempts > 0 {
+		return j.maxAttempts
+	}
+	return j.q.cfg.MaxAttempts
+}
+
+func (f *FSM) lease(r *pb.LeaseRequest) *pb.LeaseResponse {
+	q := f.queues[r.Queue]
+	if q == nil {
+		return &pb.LeaseResponse{}
+	}
+	out := make([]*pb.LeasedJob, 0, min(int(r.MaxJobs), q.available()))
+	size := 0
+	for range cap(out) {
+		if size >= leaseBytes {
+			break
+		}
+		j := q.pop()
+		size += len(j.payload)
+		j.attempt++
+		f.setState(j, pb.JobState_JOB_STATE_LEASED, f.now+r.LeaseMs)
+		j.token, j.worker = f.nextToken, r.Worker
+		f.nextToken++
+		out = append(out, &pb.LeasedJob{
+			Id: j.id, Token: j.token, Kind: j.kind, Payload: j.payload,
+			Priority: uint32(j.priority), Attempt: j.attempt, MaxAttempts: j.attemptLimit(),
+			EnqueuedAtMs: j.enqueuedAt, LeaseUntilMs: j.at,
+		})
+	}
+	return &pb.LeaseResponse{Jobs: out}
+}
+
+func (f *FSM) settle(r *pb.SettleRequest) *pb.SettleResponse {
+	ok := make([]bool, len(r.Settlements))
+	for i, s := range r.Settlements {
+		j := f.jobs[s.Id]
+		// The token fences off a worker whose lease expired and was regranted.
+		if j == nil || j.state != pb.JobState_JOB_STATE_LEASED || j.token != s.Token {
+			continue
+		}
+		ok[i] = true
+		switch s.Action {
+		case pb.Settlement_ACTION_ACK:
+			j.q.completed++
+			f.removeJob(j)
+		case pb.Settlement_ACTION_NACK:
+			f.fail(j, s.Error, s.DurationMs)
+		case pb.Settlement_ACTION_KILL:
+			j.lastError = truncate(s.Error)
+			f.kill(j)
+		case pb.Settlement_ACTION_EXTEND:
+			f.jobTimers.set(j, f.now+s.DurationMs)
+		case pb.Settlement_ACTION_RELEASE:
+			j.attempt--
+			f.setState(j, pb.JobState_JOB_STATE_READY, 0)
+		default:
+			ok[i] = false
+		}
+	}
+	return &pb.SettleResponse{Ok: ok}
+}
+
+func (f *FSM) fail(j *job, msg string, delay int64) {
+	j.lastError = truncate(msg)
+	if j.attempt >= j.attemptLimit() {
+		f.kill(j)
+		return
+	}
+	j.q.retried++
+	if delay <= 0 {
+		delay = backoff(j.q.cfg, j.id, j.attempt)
+	}
+	f.setState(j, pb.JobState_JOB_STATE_SCHEDULED, f.now+delay)
+}
+
+// backoff is exponential with jitter in [1/2, 1). The jitter is hashed from the
+// job rather than drawn at random, so replicas agree on it.
+func backoff(c *pb.QueueConfig, id uint64, attempt uint32) int64 {
+	d := c.BackoffMaxMs
+	if shift := attempt - 1; shift < 32 && c.BackoffBaseMs < c.BackoffMaxMs>>shift {
+		d = c.BackoffBaseMs << shift
+	}
+	h := id*0x9e3779b97f4a7c15 + uint64(attempt)
+	h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9
+	h = (h ^ (h >> 27)) * 0x94d049bb133111eb
+	h ^= h >> 31
+	half := max(d/2, 1)
+	return half + int64(h%uint64(half))
+}
+
+func truncate(s string) string {
+	if len(s) <= maxErrorLen {
+		return s
+	}
+	// Trim to a rune boundary: protobuf rejects invalid UTF-8.
+	n := maxErrorLen
+	for n > 0 && s[n]&0xC0 == 0x80 {
+		n--
+	}
+	return s[:n]
+}
+
+func (f *FSM) eachDead(r *pb.DeadRequest, do func(*job)) Result {
+	var dead []*job
+	pick := func(j *job) {
+		if j != nil && j.state == pb.JobState_JOB_STATE_DEAD && j.q.name == r.Queue {
+			dead = append(dead, j)
+		}
+	}
+	if len(r.Ids) > 0 {
+		ids := slices.Clone(r.Ids)
+		slices.Sort(ids)
+		for _, id := range slices.Compact(ids) {
+			pick(f.jobs[id])
+		}
+	} else {
+		for _, j := range f.jobs {
+			pick(j)
+		}
+		sortJobs(dead)
+	}
+	for _, j := range dead {
+		do(j)
+	}
+	return Result{Msg: &pb.DeadResponse{Affected: uint64(len(dead))}}
+}
+
+func (f *FSM) putSchedule(in *pb.Schedule) *pb.Schedule {
+	s := proto.Clone(in).(*pb.Schedule) // fires update it in place
+	if old, ok := f.schedules[s.Name]; ok {
+		s.LastMs, s.LastJobId = old.LastMs, old.LastJobId
+		s.FiredTotal, s.SkippedTotal = old.FiredTotal, old.SkippedTotal
+		// Apps re-register schedules on every deploy; that must not push back
+		// the next fire.
+		if old.Cron == s.Cron && old.Timezone == s.Timezone {
+			s.NextMs = old.NextMs
+		}
+	}
+	f.schedules[s.Name] = schedule{s}
+	return proto.Clone(s).(*pb.Schedule)
+}
+
+func (f *FSM) fire(r *pb.FireSchedule) {
+	s, ok := f.schedules[r.Name]
+	// Compare-and-set: a fire proposed twice, or by a deposed leader, is a no-op.
+	if !ok || s.NextMs != r.AtMs {
+		return
+	}
+	s.NextMs, s.LastMs = r.NextMs, r.AtMs
+	if last := f.jobs[s.LastJobId]; s.SkipIfRunning && last != nil && last.state != pb.JobState_JOB_STATE_DEAD {
+		s.SkippedTotal++
+		return
+	}
+	n := &pb.NewJob{
+		Queue: s.Job.Queue, Kind: s.Job.Kind, Payload: s.Job.Payload, Priority: s.Job.Priority,
+		MaxAttempts: s.Job.MaxAttempts, UniqueKey: s.Job.UniqueKey, UniqueTtlMs: s.Job.UniqueTtlMs,
+	}
+	s.LastJobId = f.enqueueOne(n, s.Name).Id
+	s.FiredTotal++
+}
+
+func (f *FSM) runTimers() {
+	for range timerBudget {
+		j, ok := f.jobTimers.peek()
+		if !ok || j.at > f.now {
+			break
+		}
+		switch j.state {
+		case pb.JobState_JOB_STATE_SCHEDULED:
+			f.setState(j, pb.JobState_JOB_STATE_READY, 0)
+		case pb.JobState_JOB_STATE_LEASED:
+			j.q.expired++
+			j.lastError = "lease expired; held by " + j.worker
+			if j.attempt >= j.attemptLimit() {
+				f.kill(j)
+			} else {
+				f.setState(j, pb.JobState_JOB_STATE_READY, 0)
+			}
+		case pb.JobState_JOB_STATE_DEAD:
+			f.removeJob(j)
+		}
+	}
+	for range timerBudget {
+		u, ok := f.uniqTimers.peek()
+		if !ok || u.at > f.now {
+			break
+		}
+		f.uniqTimers.remove(u)
+		delete(u.q.uniq, u.key)
+	}
+	for range timerBudget {
+		s, ok := f.sessionTimers.peek()
+		if !ok || s.at > f.now {
+			break
+		}
+		f.sessionTimers.remove(s)
+		delete(f.sessions, s.id)
+	}
+}
+
+func sortJobs(js []*job) {
+	slices.SortFunc(js, func(a, b *job) int {
+		if a.id < b.id {
+			return -1
+		}
+		return 1
+	})
+}
