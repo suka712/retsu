@@ -1,0 +1,207 @@
+# Retsu
+
+A distributed job queue in Go. Jobs are replicated with Raft, so an accepted job
+survives the loss of any minority of nodes, and there is nothing else to run: no
+Redis, no Postgres, one binary.
+
+- **At-least-once delivery** with leases, automatic renewal and fencing tokens
+- **Retries** with exponential backoff and jitter, then a **dead-letter queue**
+- **Priorities**, delayed jobs, per-queue concurrency limits, pausing
+- **Cron schedules** with time zones, fired once per tick across the cluster
+- **Safe client retries**: an enqueue retried through a failover is applied once
+- Go SDK, CLI, Prometheus metrics
+
+## Quick start
+
+```sh
+scripts/cluster.sh     # three nodes on this machine, data in ./data
+```
+
+In another terminal:
+
+```sh
+export RETSU_ADDRS=127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003
+bin/retsu cluster
+bin/retsu enqueue -queue email -kind welcome -payload '{"user":42}'
+bin/retsu schedule -name cleanup -cron '0 3 * * *' -tz Asia/Ho_Chi_Minh -queue nightly -kind cleanup
+bin/retsu queues
+```
+
+`bin/retsu server` with no flags runs a single node, which is durable but not
+fault-tolerant.
+
+## Using it from Go
+
+```go
+c, err := retsu.Dial([]string{"10.0.0.1:7000", "10.0.0.2:7000", "10.0.0.3:7000"})
+
+// When this returns, a majority of nodes have the job on disk.
+c.Enqueue(ctx, retsu.Job{Queue: "email", Kind: "welcome", Payload: body, Priority: 5})
+
+// Safe to call on every deploy.
+c.PutSchedule(ctx, retsu.Schedule{
+	Name: "cleanup", Cron: "0 3 * * *", Timezone: "Asia/Ho_Chi_Minh",
+	Job: retsu.Job{Queue: "nightly", Kind: "cleanup"}, SkipIfRunning: true,
+})
+
+w := &retsu.Worker{Client: c, Queue: "nightly", Handler: retsu.Kinds(map[string]retsu.Handler{
+	"cleanup": func(ctx context.Context, t *retsu.Task) error {
+		// nil completes the job and an error retries it. See also
+		// retsu.Permanent(err) and retsu.RetryAfter(err, d).
+		return cleanUp(ctx)
+	},
+})}
+w.Run(ctx) // until ctx ends, then finishes or hands back what is in progress
+```
+
+**Handlers must be idempotent.** A job runs again if its worker dies or stalls
+past its lease, or if its acknowledgement cannot be delivered in time. The
+handler's context is cancelled when the lease is lost, and `Task.Token` only ever
+increases, so a store that remembers the highest token seen can refuse a stale
+worker's writes.
+
+## Design
+
+```
+ producers ──gRPC──▶ leader ──batch──▶ Raft log ──▶ state machine ◀── workers lease
+                       │              (fsync on a         (memory,
+                       └─ timers, cron  majority)          snapshotted)
+```
+
+**Everything is a log entry.** Enqueues, leases, settlements, timer ticks and
+cron fires all go through one Raft log
+([hashicorp/raft](https://github.com/hashicorp/raft) on
+[raft-wal](https://github.com/hashicorp/raft-wal)). A lease is therefore a
+replicated fact, and a new leader knows exactly who holds what.
+
+**The state machine never looks at a clock.** Each entry carries the leader's
+time, and replicas move their clock to `max(current, entry)`. Expired leases, due
+retries and backoff jitter (a hash, not a random number) come out identical on
+every node, including one restored from a snapshot.
+
+**Batches form by themselves.** An fsync costs the same for one operation as for
+a thousand. While two entries are in flight, arriving operations collect into the
+next one, so batches grow with load and an idle cluster adds no delay. Allowing
+four in flight was 45% slower: the same work became more, smaller fsyncs.
+
+**Retries are exactly-once within the queue.** Clients number their requests, and
+the replicated state remembers replies until the client confirms them. A retry
+after a timeout or failover gets the original answer. This covers one client
+process; to deduplicate across restarts, set `UniqueKey`.
+
+**Cron fires compare and set.** A fire names the exact time it is for and does
+nothing if that time was already handled, so a deposed leader cannot fire twice.
+Fires missed during an outage are made up by one, not a burst.
+
+## Testing
+
+```sh
+go test ./...                                             # about 30 s
+go test -race ./test/chaos -chaos.time 4m -timeout 10m    # soak
+```
+
+`test/chaos` runs producers and workers against a cluster while breaking it, then
+heals it and checks that every accepted job completed, that no enqueue created two
+jobs, that no fencing token was granted twice, that totals balance, and that all
+replicas agree.
+
+- **Partitions**, five nodes: isolate the leader, strand it in a minority, let it
+  send but not hear (and the reverse), split so that nobody has a majority, and
+  restart it. Cut links swallow bytes silently, as real ones do.
+- **Processes**, three nodes: SIGKILL the leader, a follower or every node at
+  once, and SIGSTOP the leader so that it wakes up believing it still leads.
+
+Last soak, three runs of four minutes under the race detector: 357 faults, 664,162
+jobs accepted, none lost, none duplicated, and all replicas identical.
+
+Soaking found two problems in dependencies, both now worked around:
+
+- hashicorp/raft 1.8.0 can deadlock in its replication pipeline, which hung
+  shutdown and could stop replication to a follower. Retsu turns pipelining off,
+  at no measurable cost.
+- After one failed write, such as on a full disk, raft-wal cannot be used again
+  until it is reopened. A node now exits as soon as it cannot write its log.
+
+To check the checker, three bugs were planted: replaying retried requests,
+acknowledging before commit, and reading the local clock in the state machine. It
+caught each one. A separate randomised test compares a replica with one that is
+repeatedly rebuilt from snapshots.
+
+Not tested: power loss (SIGKILL leaves the page cache intact), disk corruption,
+clocks that jump, and nodes on separate machines.
+
+## Performance
+
+Three nodes, the clients and the workers **all on one laptop** (i5-11300H, 4
+cores, one NVMe drive with btrfs, 0.8 ms fsync), 128-byte payloads, 8 s per run.
+Real networks add latency; separate machines take away the contention. Reproduce
+with `scripts/bench.sh`.
+
+| Workload | Throughput | p50 | p99 |
+|---|--:|--:|--:|
+| Enqueue, 1 caller | 460 jobs/s | 2.2 ms | 2.6 ms |
+| Enqueue, 256 callers | 45,300 jobs/s | 5.3 ms | 12.1 ms |
+| Enqueue, 32 callers, batches of 100 | 209,000 jobs/s | 12.5 ms | 46.3 ms |
+| Enqueue, run and acknowledge, 256 callers | 43,300 jobs/s | 7.0 ms | 20.6 ms |
+| Same, 16 callers, batches of 100 | 75,400 jobs/s | 275 ms | 378 ms |
+
+Latency is per call for the enqueue rows, and from enqueue to handler for the
+others. The last row runs with a standing backlog, so its latency is mostly
+queueing.
+
+At a fixed arrival rate, timed from when each job was *due* to be sent:
+
+| Rate | p50 to handler | p99 | p99.9 |
+|---|--:|--:|--:|
+| 1,000/s | 6.4 ms | 10.5 ms | 12.5 ms |
+| 5,000/s | 7.2 ms | 12.2 ms | 19.4 ms |
+
+Time from SIGKILL of the leader to each client's next successful enqueue, over 10
+kills with 8 clients:
+
+| `-election-timeout` | median | worst |
+|---|--:|--:|
+| 1 s (default) | 2.1 s | 2.7 s |
+| 300 ms | 0.63 s | 1.2 s |
+
+With a million jobs queued, taking a snapshot pauses the state machine for 76 ms.
+Writing it takes 0.5 s in the background, and restoring it 0.7 s.
+
+## Running a cluster
+
+Give every initial node the same `-peer` list, including itself:
+
+```sh
+retsu server -id n1 -data /var/lib/retsu -raft 10.0.0.1:7100 -api 10.0.0.1:7000 \
+  -peer n1=10.0.0.1:7100/10.0.0.1:7000 \
+  -peer n2=10.0.0.2:7100/10.0.0.2:7000 \
+  -peer n3=10.0.0.3:7100/10.0.0.3:7000
+```
+
+Run it under something that restarts it, such as systemd with `Restart=always`. A
+node that cannot write its log exits on purpose; once there is space it restarts
+with nothing lost.
+
+To add a node later, start it with `-join`, then run
+`retsu cluster -add n4=10.0.0.4:7100/10.0.0.4:7000`. To retire one, stop it and
+run `retsu cluster -remove n4`.
+
+**Security.** Set `RETSU_TOKEN` on servers and clients to require it on the API.
+Without `-tls-cert` and `-tls-key` it travels in plaintext; clients then use
+`retsu.WithTLS`, or `RETSU_CA` for the CLI. The Raft port has neither
+authentication nor encryption: keep it on a private network such as WireGuard or
+Tailscale.
+
+**Monitoring.** `-http` serves `/metrics`, `/healthz` and `/readyz`. Worth
+alerting on: `retsu_queue_jobs{state="dead"}`, growth in
+`retsu_queue_jobs{state="ready"}`, and `sum(retsu_raft_leader) != 1`. Queue totals
+are replicated, so read them from one node rather than summing across nodes.
+
+## Limits
+
+- All jobs are held in memory, on every node.
+- One Raft group: adding nodes adds safety, not throughput.
+- Completed jobs are not kept; only counters remain.
+- Payloads are limited to 256 KiB, and a request to 4 MiB or 10,000 jobs.
+- Strict priority: a constant stream of high-priority work starves the rest.
+- raft-wal, which stores the log, still calls itself experimental.
