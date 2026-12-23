@@ -64,7 +64,7 @@ RUN
 	if [ "$os" = linux ]; then
 		on "$host" 'mkdir -p "$HOME/.config/systemd/user" && mv "$HOME/.local/share/retsu/retsu.service" "$HOME/.config/systemd/user/" && rm -f "$HOME/.local/share/retsu/"*.plist && systemctl --user daemon-reload && systemctl --user enable -q retsu && systemctl --user restart retsu'
 	else
-		on "$host" 'l=com.github.suka712.retsu; p="$HOME/Library/LaunchAgents/$l.plist"; mkdir -p "$HOME/Library/LaunchAgents"; rm -f "$HOME/.local/share/retsu/retsu.service"; mv "$HOME/.local/share/retsu/$l.plist" "$p"; launchctl bootout "gui/$(id -u)/$l" 2>/dev/null; for i in 1 2 3 4 5; do launchctl bootstrap "gui/$(id -u)" "$p" && exit 0; sleep 1; done; exit 1'
+		on "$host" 'l=com.github.suka712.retsu; p="$HOME/Library/LaunchAgents/$l.plist"; mkdir -p "$HOME/Library/LaunchAgents"; rm -f "$HOME/.local/share/retsu/retsu.service"; mv "$HOME/.local/share/retsu/$l.plist" "$p"; launchctl bootout "gui/$(id -u)/$l" 2>/dev/null && sleep 1; for i in 1 2 3 4 5; do launchctl bootstrap "gui/$(id -u)" "$p" && exit 0; sleep 1; done; exit 1'
 	fi
 
 	# Go on only when this node is back, or two could be down at once. In a new
