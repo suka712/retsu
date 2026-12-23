@@ -33,7 +33,7 @@ provisioning = ../provisioning
 http_addr = $ip
 http_port = $GRAFANA_PORT
 [security]
-admin_password = \$__file{\${HOME}/.local/share/retsu-monitoring/grafana-password}
+admin_password = \$__file{grafana-password}
 [users]
 allow_sign_up = false
 [analytics]
@@ -41,11 +41,11 @@ reporting_enabled = false
 check_for_updates = false
 check_for_plugin_updates = false
 [dashboards]
-default_home_dashboard_path = ../dashboards/retsu.json
+default_home_dashboard_path = dashboards/retsu.json
 INI
 mkdir -p "$work/provisioning/datasources" "$work/provisioning/dashboards" "$work/dashboards"
 echo '{apiVersion: 1, datasources: [{name: Prometheus, uid: retsu, type: prometheus, access: proxy, url: "http://127.0.0.1:9090", isDefault: true}]}' >"$work/provisioning/datasources/retsu.yaml"
-echo '{apiVersion: 1, providers: [{name: retsu, type: file, options: {path: ../dashboards}}]}' >"$work/provisioning/dashboards/retsu.yaml"
+echo '{apiVersion: 1, providers: [{name: retsu, type: file, options: {path: dashboards}}]}' >"$work/provisioning/dashboards/retsu.yaml"
 python3 deploy/monitoring/dashboard.py >"$work/dashboards/retsu.json"
 cp deploy/monitoring/prometheus.service deploy/monitoring/grafana.service "$work"
 cat >"$work/install" <<'INSTALL'
