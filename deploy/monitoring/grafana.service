@@ -1,0 +1,12 @@
+[Unit]
+Description=Grafana for Retsu
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/.local/share/retsu-monitoring
+ExecStart=%h/.local/share/retsu-monitoring/grafana/bin/grafana server --homepath grafana --config grafana.ini
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -33,6 +33,7 @@ const usage = `retsu is a distributed job queue.
   retsu schedules show schedules
   retsu schedule  create or delete a schedule
   retsu cluster   show members, or add and remove them
+  retsu certs     make certificates for a cluster
   retsu bench     measure a cluster
 
 Client commands read RETSU_ADDRS (comma-separated, default 127.0.0.1:7000),
@@ -43,7 +44,7 @@ with -h for its flags.
 type command func(ctx context.Context, fs *flag.FlagSet, args []string) error
 
 var commands = map[string]command{
-	"server": runServer, "bench": runBench,
+	"server": runServer, "bench": runBench, "certs": certs,
 	"enqueue": enqueue, "queues": queues, "queue": queue, "jobs": jobs, "cancel": cancel,
 	"requeue": requeue, "purge": purge, "schedules": schedules, "schedule": schedule, "cluster": cluster,
 }

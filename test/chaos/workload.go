@@ -45,13 +45,13 @@ type workload struct {
 	total     int
 }
 
-func startWorkload(t *testing.T, addrs []string) *workload {
+func startWorkload(t *testing.T, addrs []string, opts ...retsu.Option) *workload {
 	w := &workload{
 		t: t, accepted: map[int]uint64{}, runs: map[int]map[uint64]int{},
 		succeeded: map[int]bool{}, tokens: map[uint64]bool{},
 	}
 	client := func() *retsu.Client {
-		c, err := retsu.Dial(addrs)
+		c, err := retsu.Dial(addrs, opts...)
 		if err != nil {
 			t.Fatal(err)
 		}

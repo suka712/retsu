@@ -5,6 +5,7 @@ package node
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -40,6 +41,9 @@ type Config struct {
 	APIAddr  string // address clients dial, handed out in redirects
 	// RaftListen is the address to bind, if not RaftAddr.
 	RaftListen string
+	// RaftTLS, if set, secures traffic between nodes. It must hold this node's
+	// certificate and verify peers both as RootCAs and as ClientCAs.
+	RaftTLS *tls.Config
 
 	// Peers is the initial membership, identical on every initial node. Leave
 	// it empty on a node that will be added to a running cluster.
@@ -150,7 +154,12 @@ func Open(cfg Config) (n *Node, err error) {
 		if listen == "" {
 			listen = cfg.RaftAddr
 		}
-		if n.trans, err = raft.NewTCPTransportWithConfig(listen, adv, tc); err != nil {
+		if cfg.RaftTLS != nil {
+			if tc.Stream, err = listenTLS(listen, adv, cfg.RaftTLS); err != nil {
+				return nil, fmt.Errorf("raft listener: %w", err)
+			}
+			n.trans = raft.NewNetworkTransportWithConfig(tc)
+		} else if n.trans, err = raft.NewTCPTransportWithConfig(listen, adv, tc); err != nil {
 			return nil, fmt.Errorf("raft listener: %w", err)
 		}
 	}

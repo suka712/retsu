@@ -1,0 +1,11 @@
+[Unit]
+Description=Prometheus for Retsu
+
+[Service]
+WorkingDirectory=%h/.local/share/retsu-monitoring
+ExecStart=%h/.local/share/retsu-monitoring/prometheus/prometheus --config.file=prometheus.yml --storage.tsdb.path=prometheus-data --storage.tsdb.retention.time=90d --storage.tsdb.retention.size=2GB --web.listen-address=127.0.0.1:9090
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

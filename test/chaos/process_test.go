@@ -22,7 +22,8 @@ type proc struct {
 	cmd      *exec.Cmd
 }
 
-// processes runs real server processes, so they can be killed outright.
+// processes runs real server processes, so they can be killed outright. They
+// talk to each other over mutual TLS.
 type processes struct {
 	t     *testing.T
 	bin   string
@@ -51,13 +52,23 @@ func startProcesses(t *testing.T, size int, flags ...string) *processes {
 		ls = append(ls, l)
 		return l.Addr().String()
 	}
+	certs := filepath.Join(dir, "certs")
+	issue := []string{"certs", "-dir", certs}
+	for i := range size {
+		issue = append(issue, fmt.Sprintf("n%d=127.0.0.1", i+1))
+	}
+	if out, err := exec.Command(p.bin, issue...).CombinedOutput(); err != nil {
+		t.Fatalf("certs: %v\n%s", err, out)
+	}
 	var peers []string
 	for i := range size {
 		id, raft, api, web := fmt.Sprint("n", i+1), port(), port(), port()
 		peers = append(peers, "-peer", id+"="+raft+"/"+api)
 		p.addrs = append(p.addrs, api)
 		p.procs = append(p.procs, &proc{id: id, http: web, args: append([]string{
-			"server", "-id", id, "-data", filepath.Join(dir, id), "-raft", raft, "-api", api, "-http", web}, flags...)})
+			"server", "-id", id, "-data", filepath.Join(dir, id), "-raft", raft, "-api", api, "-http", web,
+			"-raft-ca", filepath.Join(certs, "ca.crt"), "-raft-cert", filepath.Join(certs, id+".crt"), "-raft-key", filepath.Join(certs, id+".key"),
+		}, flags...)})
 	}
 	for _, l := range ls {
 		l.Close()

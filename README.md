@@ -114,6 +114,11 @@ replicas agree.
 Last soak, three runs of four minutes under the race detector: 357 faults, 664,162
 jobs accepted, none lost, none duplicated, and all replicas identical.
 
+**On separate machines.** `TestDeployed` kills and freezes the services of a real
+cluster over SSH. Its last run, 90 seconds against three machines on two networks,
+made 17 faults: 30,610 jobs accepted, none lost, none duplicated, and all replicas
+reporting the same totals.
+
 Soaking found two problems in dependencies, both now worked around:
 
 - hashicorp/raft 1.8.0 can deadlock in its replication pipeline, which hung
@@ -128,7 +133,7 @@ caught each one. A separate randomised test compares a replica with one that is
 repeatedly rebuilt from snapshots.
 
 Not tested: power loss (SIGKILL leaves the page cache intact), disk corruption,
-clocks that jump, and nodes on separate machines.
+and clocks that jump.
 
 ## Performance
 
@@ -164,12 +169,30 @@ kills with 8 clients:
 | 1 s (default) | 2.1 s | 2.7 s |
 | 300 ms | 0.63 s | 1.2 s |
 
+On three separate machines, two laptops and a home server joined by Tailscale with
+9 to 15 ms round trips from the leader (clients ran beside it), the network sets
+the pace:
+
+| Workload | Throughput | p50 | p99 |
+|---|--:|--:|--:|
+| Enqueue, 1 caller | 73 jobs/s | 12.7 ms | 29.4 ms |
+| Enqueue, 256 callers | 4,550 jobs/s | 45 ms | 281 ms |
+| Enqueue, 32 callers, batches of 100 | 17,200 jobs/s | 182 ms | 417 ms |
+| Enqueue, run and acknowledge, 256 callers | 6,100 jobs/s | 48 ms | 108 ms |
+| Fixed 1,000/s, due time to handler | 1,000 jobs/s | 42 ms | 77 ms |
+
 With a million jobs queued, taking a snapshot pauses the state machine for 76 ms.
 Writing it takes 0.5 s in the background, and restoring it 0.7 s.
 
 ## Running a cluster
 
-Give every initial node the same `-peer` list, including itself:
+`scripts/deploy.sh` installs or upgrades a cluster over SSH, one node at a time, as
+systemd user services (launchd on macOS), with mutual TLS and a token. Describe the
+machines in `deploy/cluster.env`; see `deploy/cluster.env.example`. Then
+`scripts/deploy-monitoring.sh NODE_ID` adds Prometheus and a Grafana dashboard on
+one of them.
+
+To do it by hand, give every initial node the same `-peer` list, including itself:
 
 ```sh
 retsu server -id n1 -data /var/lib/retsu -raft 10.0.0.1:7100 -api 10.0.0.1:7000 \
@@ -188,9 +211,14 @@ run `retsu cluster -remove n4`.
 
 **Security.** Set `RETSU_TOKEN` on servers and clients to require it on the API.
 Without `-tls-cert` and `-tls-key` it travels in plaintext; clients then use
-`retsu.WithTLS`, or `RETSU_CA` for the CLI. The Raft port has neither
-authentication nor encryption: keep it on a private network such as WireGuard or
-Tailscale.
+`retsu.WithTLS`, or `RETSU_CA` for the CLI.
+
+Between nodes, `-raft-ca`, `-raft-cert` and `-raft-key` turn on mutual TLS: a node
+talks only to peers with a certificate from the same CA. `retsu certs n1=10.0.0.1
+n2=10.0.0.2 n3=10.0.0.3` makes the CA and certificates. Without these flags anyone
+who can reach the Raft port can rewrite the queue. Switching an existing cluster
+over means stopping every node first, since the two modes cannot talk. The `-http`
+port has no authentication.
 
 **Monitoring.** `-http` serves `/metrics`, `/healthz` and `/readyz`. Worth
 alerting on: `retsu_queue_jobs{state="dead"}`, growth in
@@ -205,3 +233,7 @@ are replicated, so read them from one node rather than summing across nodes.
 - Payloads are limited to 256 KiB, and a request to 4 MiB or 10,000 jobs.
 - Strict priority: a constant stream of high-priority work starves the rest.
 - raft-wal, which stores the log, still calls itself experimental.
+
+## License
+
+[MIT](LICENSE)

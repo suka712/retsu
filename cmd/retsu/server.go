@@ -54,6 +54,9 @@ func runServer(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	fs.DurationVar(&cfg.ElectionTimeout, "election-timeout", time.Second, "how long to wait for a silent leader before replacing it")
 	cert := fs.String("tls-cert", "", "certificate file; with -tls-key, serves the API over TLS")
 	key := fs.String("tls-key", "", "private key file")
+	raftCA := fs.String("raft-ca", "", "CA file; with -raft-cert and -raft-key, nodes talk over mutual TLS (see 'retsu certs')")
+	raftCert := fs.String("raft-cert", "", "this node's certificate, naming the host in -raft")
+	raftKey := fs.String("raft-key", "", "its private key file")
 	verbose := fs.Bool("v", false, "log more")
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "Runs a node. With no -peer it is a cluster of one.\nIf RETSU_TOKEN is set, clients must present it.")
@@ -81,6 +84,12 @@ func runServer(ctx context.Context, fs *flag.FlagSet, args []string) error {
 			return errors.New("the -peer list must include this node, with the same -id, -raft and -api")
 		}
 		cfg.Peers = peers
+	}
+	if *raftCA != "" || *raftCert != "" || *raftKey != "" {
+		var err error
+		if cfg.RaftTLS, err = mutualTLS(*raftCA, *raftCert, *raftKey); err != nil {
+			return fmt.Errorf("raft tls: %w", err)
+		}
 	}
 	if *apiListen == "" {
 		*apiListen = cfg.APIAddr

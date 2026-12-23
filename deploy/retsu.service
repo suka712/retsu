@@ -1,0 +1,14 @@
+# A systemd user unit; needs `loginctl enable-linger` to run without a login.
+[Unit]
+Description=Retsu node
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/.local/share/retsu/run
+# A node exits on purpose when it cannot write its log, or before its network is up.
+Restart=always
+RestartSec=2
+LimitNOFILE=65536
+
+[Install]
+WantedBy=default.target
