@@ -1,0 +1,95 @@
+---
+import { g, line, node, proc, slabs, tape, text, timer } from '../lib/draw';
+const steps = [
+  ['Producers call the leader', 'Jobs arrive over gRPC. The leader puts operations that arrive together into one batch, and a batch becomes one entry in the log.'],
+  ['A majority writes it down', 'The entry goes to every node. Once two of the three have it on disk it is committed, and only then does the producer get its answer.'],
+  ['Every node does the same thing', 'Each node applies the log, in order, to a state machine in memory. The same entries give the same state. Now and then that state is saved as a snapshot.'],
+  ['Work goes out the same way', 'Workers lease jobs from the leader, and the leader runs timers and cron. Leases, retries and fires are entries too. It is all one binary.'],
+];
+const box = (x: number, y: number, w: number, h: number) => `<rect class="box" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
+const follower = (y: number, n: number) =>
+  node(118, y, 316, 78) + text(132, y + 24, `n${n}`, 'strong');
+const inside = (y: number) => box(330, y, 88, 28) + text(374, y + 18, 'state', 'strong', 'middle');
+const art =
+  node(118, 16, 316, 176, { leader: true }) + text(132, 42, 'n1 leader', 'strong') + follower(236, 2) + follower(338, 3) +
+  g('s s1',
+    proc(4, 66, 84, 40, 'producer'), line('M88 86H140', 'sent', { id: 'in' }),
+    line('M140 62h18v52h-18zM164 62h18v52h-18z', 'live'),
+    ...[0, 1, 2, 3, 4, 5].map((i) => line(`M143 ${108 - i * 7}h12`, 'live')),
+    text(136, 134, 'batcher'), line('M182 86H206', 'live')) +
+  g('s s2',
+    tape(206, 76, 5, 5, 20, 't1'), text(206, 64, 'log'),
+    line('M216 96V254', 'live', { id: 'a' }), line('M196 96V206H186V366H206', 'live', { id: 'b' }),
+    line('M206 86H196V100', 'live'),
+    tape(206, 254, 5, 5, 20, 't2'), tape(206, 356, 5, 5, 20, 't3'),
+    text(434, 220, '2 of 3: committed', 'signal', 'end')) +
+  g('s s3',
+    ...[72, 250, 352].flatMap((y) => [line(`M306 ${y + 14}H330`, 'held'), inside(y)]),
+    line('M374 100V122', 'dots'), slabs(352, 124), line('M374 278V286', 'dots'), slabs(352, 286), line('M374 380V388', 'dots'), slabs(352, 388),
+    text(340, 140, 'snapshot', '', 'end')) +
+  g('s s4',
+    proc(4, 236, 84, 40, 'worker'), line('M46 236V160H118', 'live', { id: 'lease' }), text(54, 178, 'lease'),
+    timer(238, 164), line('M225 164H161V142', 'timed'), text(258, 168, 'timers, cron'));
+const label = 'Producer to batcher to log on the leader; the log is copied to two followers; each node applies it to its own state; workers and timers feed the same log.';
+---
+<section id="path" class="section" data-surface="dark" data-at="1">
+  <div class="track"><div class="pin"><div class="wrap">
+    <div class="copy">
+      <h2>One way in, one way through</h2>
+      <ol>
+        {steps.map(([title, body], i) => (
+          <li data-step={i + 1}>
+            <h3><button type="button" data-go={i + 1}><span>.0{i + 1}</span> {title}</button></h3>
+            <p>{body}</p>
+            <svg class="each" data-at={i + 1} viewBox="0 0 440 420" role="img" aria-label={`${title}. ${label}`} set:html={art} />
+          </li>
+        ))}
+      </ol>
+    </div>
+    <svg class="main" viewBox="0 0 440 420" role="img" aria-label={label} set:html={art} />
+  </div></div></div>
+</section>
+<style is:global>
+  #path .wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; }
+  #path h2 { margin-bottom: 32px; }
+  #path li { border-top: 1px solid var(--rule); padding: 14px 0; }
+  #path h3 button { all: unset; cursor: pointer; display: flex; gap: 12px; font: 600 1.0625rem/1.3 var(--sans); }
+  #path h3 button:focus-visible { outline: 2px solid var(--signal); outline-offset: 4px; }
+  #path h3 span { font: 400 0.8125rem/1.7 var(--mono); color: var(--signal); }
+  #path li p { color: var(--ink-2); margin-top: 8px; max-width: 52ch; }
+  #path .main { display: none; }
+  #path .each { margin-top: 20px; max-width: 520px; }
+  #path .s { transition: opacity 220ms var(--snap); }
+  #path [data-at='1'] :is(.s2, .s3, .s4), #path [data-at='2'] :is(.s3, .s4), #path [data-at='3'] .s4 { opacity: 0.13; }
+  @media (min-width: 1100px) and (min-height: 640px) and (prefers-reduced-motion: no-preference) {
+    .js #path .track { height: 280vh; }
+    .js #path .pin { position: sticky; top: var(--bar); height: calc(100vh - var(--bar)); display: grid; align-items: center; }
+    .js #path .wrap { width: 100%; padding-block: 24px; grid-template-columns: 4fr 7fr; align-items: center; gap: 48px; }
+    .js #path .main { display: block; max-height: calc(100vh - var(--bar) - 64px); }
+    .js #path .each { display: none; }
+    .js #path li p { display: none; }
+    .js #path li.on p { display: block; }
+    .js #path li:not(.on) h3 { color: var(--muted); }
+  }
+</style>
+<script>
+  const section = document.querySelector<HTMLElement>('#path')!;
+  const track = section.querySelector<HTMLElement>('.track')!;
+  const main = section.querySelector<SVGElement>('.main')!;
+  const items = [...section.querySelectorAll<HTMLElement>('[data-step]')];
+  const room = () => track.offsetHeight - innerHeight;
+  const pinned = () => getComputedStyle(main).display !== 'none';
+  const update = () => {
+    const t = pinned() ? -track.getBoundingClientRect().top / room() : 0;
+    const at = Math.max(1, Math.min(4, Math.floor(t * 4) + 1));
+    main.dataset.at = String(at);
+    items.forEach((li, i) => li.classList.toggle('on', i + 1 === at));
+  };
+  addEventListener('scroll', () => requestAnimationFrame(update), { passive: true });
+  addEventListener('resize', update);
+  update();
+  section.addEventListener('click', (e) => {
+    const go = (e.target as Element).closest<HTMLElement>('[data-go]')?.dataset.go;
+    if (go && pinned()) scrollTo({ top: track.getBoundingClientRect().top + scrollY + room() * ((+go - 0.5) / 4) });
+  });
+</script>

@@ -1,0 +1,32 @@
+---
+import { limits, repo } from '../data/facts';
+---
+<section id="limits" class="section" data-surface="light">
+  <div class="wrap">
+    <div class="intro">
+      <h2>What it does not do</h2>
+      <p>And what nobody has tested yet.</p>
+    </div>
+    <ol>
+      {limits.map((l, i) => (
+        <li><span class="mono">{String(i + 1).padStart(2, '0')}</span><p>{l.text}</p><svg viewBox="0 0 24 24" aria-hidden="true"><path d={l.g} fill="none" /></svg></li>
+      ))}
+    </ol>
+  </div>
+  <footer data-surface="dark">
+    <p>Retsu is open source, under the MIT licence.</p>
+    <p><a href={repo}>github.com/suka712/retsu</a></p>
+  </footer>
+</section>
+<style>
+  .wrap { display: grid; grid-template-columns: 4fr 8fr; gap: 32px 24px; align-items: start; }
+  .intro p { margin-top: 12px; color: var(--ink-2); }
+  li { display: grid; grid-template-columns: 32px minmax(0, 1fr) 32px; gap: 16px; align-items: center; border-top: 1px solid var(--axis); padding: 20px 0; }
+  li:last-child { border-bottom: 1px solid var(--axis); }
+  li p { font-size: 1.1875rem; line-height: 1.4; text-wrap: pretty; }
+  li span { color: var(--signal); }
+  li path { stroke: var(--ink); stroke-width: 1.25; }
+  footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 32px; padding: 40px clamp(20px, 4vw, 48px); background: var(--ground); color: var(--ink); }
+  @media (min-width: 900px) { .intro { position: sticky; top: calc(var(--bar) + 48px); } }
+  @media (max-width: 899px) { .wrap { grid-template-columns: minmax(0, 1fr); } }
+</style>

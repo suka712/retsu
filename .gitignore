@@ -1,5 +1,6 @@
 bin/
 data/
+!/site/src/data/
 *.test
 *.prof
 /deploy/cluster.env

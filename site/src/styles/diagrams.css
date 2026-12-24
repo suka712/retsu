@@ -1,0 +1,49 @@
+/* The line grammar. One meaning each, on the whole page:
+   solid = committed, short dash = on its way, long dash = set off by time,
+   dotted = a projection or a distance, // = a fault or a refusal.
+   Signal = the leader and the write path. Steel = replicated state. */
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font: 400 12.5px var(--mono); fill: var(--ink-2); }
+svg text.strong { fill: var(--ink); font-weight: 500; }
+svg text.signal { fill: var(--signal); }
+svg text.steel { fill: var(--steel); }
+svg path, svg rect, svg circle, svg line { vector-effect: non-scaling-stroke; }
+.idle { stroke: var(--axis); stroke-width: 1; }
+.hair { stroke: var(--rule); stroke-width: 1; }
+.live { stroke: var(--signal); stroke-width: 1.75; }
+.held { stroke: var(--steel); stroke-width: 1.75; }
+.sent { stroke: var(--ink-2); stroke-width: 1.25; stroke-dasharray: 4 3; }
+.timed { stroke: var(--ink-2); stroke-width: 1.25; stroke-dasharray: 10 4; }
+.dots { stroke: var(--axis); stroke-width: 1.5; stroke-dasharray: 1.5 3.5; }
+.front { stroke: var(--signal); stroke-width: 3; }
+.cut { stroke: var(--signal); stroke-width: 1.75; fill: none; }
+.node rect { fill: var(--ground); stroke: var(--axis); stroke-width: 1; }
+.node .inner { fill: none; stroke: none; }
+.node.leader rect { stroke: var(--signal); }
+.node.leader .inner { stroke: var(--signal); stroke-width: 1.75; }
+.node.dead rect { fill: url(#hatch); stroke: var(--signal); stroke-dasharray: 4 3; }
+.node.dead .inner { stroke: none; }
+.proc path { fill: var(--panel); stroke: var(--axis); }
+.proc text { fill: var(--ink); }
+.state rect { fill: var(--panel); stroke: var(--ink-2); }
+.state.dead rect { fill: url(#hatch); stroke: var(--signal); }
+.state.gone rect { fill: none; stroke-dasharray: 1.5 3.5; }
+.timer circle { fill: var(--ground); stroke: var(--ink-2); stroke-width: 1.25; }
+.timer path { stroke: var(--ink-2); }
+.token path { fill: var(--ground); stroke: var(--steel); stroke-width: 1.75; }
+.token.stale path { stroke: var(--signal); stroke-dasharray: 4 3; }
+.slabs rect { fill: var(--steel); }
+.tape rect { fill: none; stroke: var(--axis); }
+.tape .full { fill: var(--steel); stroke: var(--ground); }
+.tape .new { fill: var(--signal); }
+.box { fill: var(--panel); stroke: var(--steel); }
+.packet { fill: var(--signal); opacity: 0; }
+.hatch { fill: url(#hatch); stroke: var(--signal); }
+.hatch-css { background: repeating-linear-gradient(135deg, var(--signal) 0 1px, transparent 1px 5px); }
+
+/* Drawings shrink on a phone; their labels should not. */
+@media (max-width: 480px) { svg text { font-size: 15px; } .narrow text { font-size: 13.5px; } }
+
+/* Two drawings of one thing: the plate picks by its own width. */
+.narrow { display: none; }
+@container (max-width: 699px) { .wide { display: none; } .narrow { display: block; } }

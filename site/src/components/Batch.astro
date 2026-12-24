@@ -1,0 +1,120 @@
+---
+import { line, proc, text } from '../lib/draw';
+const slot = (x: number, i: number) =>
+  `<g data-slot="${i}"><rect class="idle" fill="none" x="${x}" y="60" width="44" height="130"/>` +
+  `<rect class="fill" x="${x + 4}" y="64" width="36" height="122"/>` +
+  text(x + 22, 210, `slot ${i + 1}`, '', 'middle') + text(x + 22, 50, '', 'strong', 'middle') + '</g>';
+const art =
+  proc(4, 105, 84, 40, 'callers') + line('M88 125H140', 'sent') +
+  line('M140 50V190H196V50', 'idle') + line('M132 60H204', 'dots') +
+  '<g data-id="heap"></g>' + text(168, 210, 'next batch', '', 'middle') + text(168, 40, '1', 'strong count', 'middle') +
+  line('M204 125H232', 'sent') + slot(236, 0) + slot(292, 1) + line('M340 125H374', 'live') +
+  line('M382 60V190', 'front') + text(382, 50, 'disk', '', 'middle') + text(382, 210, 'majority', 'signal', 'middle');
+---
+<section id="batch" class="section" data-surface="dark">
+  <div class="wrap">
+    <div class="head">
+      <h2>Batches form by themselves</h2>
+      <div class="prose">
+        <p>Writing to disk costs about the same for one operation as for a thousand. So at most two batches are on their way at once, and while both are busy, new operations gather in the next.</p>
+        <p>Under load the batches grow. On an idle queue the first operation leaves at once, with nothing to wait for.</p>
+      </div>
+    </div>
+    <div class="cols">
+      <figure class="plate">
+        <div class="pick" role="group" aria-label="Load">
+          <button type="button" data-load="idle" aria-pressed="false">Idle</button>
+          <button type="button" data-load="busy" aria-pressed="true">Busy</button>
+        </div>
+        <svg viewBox="0 0 420 220" role="img" aria-label="Operations from callers gather in the next batch until one of two slots is free, then go to disk on a majority of nodes." set:html={art} />
+        <figcaption>Slowed down, with made-up arrivals. A batch is full at 2,048 operations or 512 KiB.</figcaption>
+      </figure>
+      <div class="depth">
+        <h3>Why two, and not four?</h3>
+        <dl class="mono">
+          <dt>2 on their way</dt><dd><i style="width:100%"></i></dd>
+          <dt>4 on their way</dt><dd><i style="width:55%"></i><i class="hatch-css" style="width:45%"></i></dd>
+        </dl>
+        <p class="note">Four measured 45% slower. The same work became more, smaller writes.</p>
+      </div>
+    </div>
+  </div>
+</section>
+<style is:global>
+  #batch .cols { display: grid; grid-template-columns: 7fr 4fr; gap: 24px 48px; align-items: center; }
+  #batch .pick { display: flex; margin-bottom: 20px; }
+  #batch .pick button + button { border-left: 0; }
+  #batch .fill { fill: var(--signal); transform-box: fill-box; transform-origin: bottom; transform: scaleY(0.6); }
+  #batch .heap { stroke: var(--signal); stroke-width: 1.75; }
+  #batch dl { margin: 20px 0; }
+  #batch dt { color: var(--ink-2); margin-bottom: 6px; }
+  #batch dd { display: flex; height: 28px; margin-bottom: 18px; }
+  #batch dd i { background: var(--steel); }
+  #batch dd .hatch-css { background-color: transparent; background-image: repeating-linear-gradient(135deg, var(--signal) 0 1px, transparent 1px 5px); }
+  @media (max-width: 480px) { #batch svg text { font-size: 13.5px; } }
+  @media (max-width: 1099px) { #batch .cols { grid-template-columns: minmax(0, 1fr); } }
+</style>
+<script>
+  import { Clock, still } from '../scripts/clock';
+  const root = document.querySelector<HTMLElement>('#batch')!;
+  const heap = root.querySelector('[data-id="heap"]')!;
+  const count = root.querySelector('.count')!;
+  const slots = [...root.querySelectorAll('[data-slot]')].map((el) => ({
+    fill: el.querySelector<SVGElement>('.fill')!, label: el.querySelectorAll('text')[1]!, left: 0,
+  }));
+  const WRITE = 1500; // ms for one batch, slowed down about a thousand times
+  const height = (n: number) => Math.min(1, Math.sqrt(n / 300));
+  let busy = true;
+  let waiting = 0;
+  let arrive = 0;
+
+  // The same rule as internal/node/batcher.go: gather until a slot is free,
+  // then send everything that is waiting.
+  function step(dt: number) {
+    arrive -= dt;
+    if (arrive <= 0) {
+      waiting += busy ? 5 + Math.floor(Math.random() * 12) : 1;
+      arrive = busy ? 60 : 2400;
+    }
+    for (const s of slots) {
+      s.left = Math.max(0, s.left - dt);
+      if (s.left === 0) { s.label.textContent = ''; s.fill.style.opacity = '0'; }
+    }
+    const free = slots.find((s) => s.left === 0);
+    // Real fsyncs do not finish together. Keep the two slots apart.
+    const apart = slots.every((s) => s.left === 0 || s.left < WRITE / 2);
+    if (free && waiting && (apart || !busy)) {
+      free.left = WRITE;
+      free.label.textContent = String(waiting);
+      free.fill.style.opacity = '1';
+      free.fill.style.transform = `scaleY(${Math.max(0.04, height(waiting))})`;
+      waiting = 0;
+    }
+    draw();
+  }
+  function draw() {
+    count.textContent = waiting ? String(waiting) : '';
+    const rows = Math.round(height(waiting) * 18);
+    heap.innerHTML = Array.from({ length: rows }, (_, i) => `<path class="heap" d="M146 ${185 - i * 7}H190"/>`).join('');
+  }
+  function freeze() {
+    waiting = busy ? 96 : 0;
+    slots.forEach((s, i) => {
+      const n = busy ? [148, 131][i]! : [1, 0][i]!;
+      s.label.textContent = n ? String(n) : '';
+      s.fill.style.opacity = n ? '1' : '0';
+      s.fill.style.transform = `scaleY(${Math.max(0.04, height(n))})`;
+    });
+    draw();
+  }
+  freeze();
+  if (!still.matches) new Clock(root.querySelector('svg')!).each(step);
+  root.querySelector('.pick')!.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest<HTMLElement>('[data-load]');
+    if (!b) return;
+    busy = b.dataset.load === 'busy';
+    arrive = 0;
+    root.querySelectorAll('[data-load]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    if (still.matches) freeze();
+  });
+</script>

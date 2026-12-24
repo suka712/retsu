@@ -1,0 +1,93 @@
+---
+import { repo } from '../data/facts';
+import { line, node, packet, tape, text } from '../lib/draw';
+
+// One cell of the grid is 100 units, in both layouts.
+type Spot = [x: number, y: number];
+const scene = (n: [Spot, Spot, Spot], paths: Record<string, string>) =>
+  line(paths.in!, 'sent', { id: 'in' }) + line(paths.a!, 'live', { id: 'a' }) + line(paths.b!, 'live', { id: 'b' }) +
+  n.map(([x, y], i) =>
+    node(x, y, 100, 100, { leader: i === 0 }) +
+    text(x + 14, y + 30, `n${i + 1}`, 'strong') +
+    text(x + 14, y + 84, i === 0 ? 'leader' : 'follower') +
+    tape(x, y + 110, 10, [6, 6, 6][i]!, 10, `t${i}`)).join('') +
+  ['p', 'pa', 'pb'].map(packet).join('');
+const cross = (w: number, h: number) => {
+  let d = '';
+  for (let x = 100; x < w; x += 100) for (let y = 100; y < h; y += 100) d += `M${x - 4} ${y}h8M${x} ${y - 4}v8`;
+  return d;
+};
+const grid = (w: number, h: number) => {
+  let d = '';
+  for (let x = 100; x < w; x += 100) d += `M${x} 0V${h}`;
+  for (let y = 100; y <= h; y += 100) d += `M0 ${y}H${w}`;
+  return line(d, 'hair') + line(cross(w, h), 'idle');
+};
+const wide = grid(1000, 600) + text(14, 142, 'operation') +
+  scene([[200, 100], [600, 100], [800, 200]], {
+    in: 'M0 150H200', a: 'M300 130H600', b: 'M300 170H500V250H800',
+  }) + text(314, 122, 'on disk on two') + text(314, 192, 'of three: accepted');
+const narrow = grid(400, 600) +
+  scene([[100, 100], [0, 300], [300, 300]], {
+    in: 'M150 0V100', a: 'M130 200V250H50V300', b: 'M170 200V250H350V300',
+  });
+const label = 'Three Raft nodes. An operation reaches the leader, n1, which copies it to n2 and n3. All three logs grow by the same entry.';
+---
+<section id="retsu" class="section" data-surface="dark">
+  <div class="stage">
+    <svg class="w" viewBox="0 0 1000 600" role="img" aria-label={label} set:html={wide} />
+    <svg class="n" viewBox="0 0 400 600" role="img" aria-label={label} set:html={narrow} />
+    <h1 aria-label="Retsu">{[...'RETSU'].map((c) => <span aria-hidden="true">{c}</span>)}</h1>
+  </div>
+  <div class="foot">
+    <p class="lead">A distributed job queue in Go. Everything it does is an entry in one replicated log. So is this page.</p>
+    <p class="mono">One binary<br />No database, no broker<br />MIT licence</p>
+    <p class="mono"><a href={repo}>Source on GitHub</a></p>
+  </div>
+</section>
+<style>
+  section { border-top: 0; min-height: calc(100svh - var(--bar)); display: flex; flex-direction: column; }
+  .stage { position: relative; container-type: inline-size; overflow: hidden; border-bottom: 1px solid var(--rule); }
+  h1 { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, 1fr); font: 700 25.5cqw/0.72 var(--display); letter-spacing: 0; pointer-events: none; }
+  h1 span { padding: 0 0 1.4cqw 1cqw; }
+  .foot { flex: 1; display: grid; grid-template-columns: 5fr 3fr 2fr; align-items: center; gap: 24px; padding: 28px clamp(20px, 4vw, 48px); }
+  .lead { font-size: 1.1875rem; line-height: 1.45; max-width: 44ch; text-wrap: pretty; }
+  .foot .mono { color: var(--ink-2); }
+  .foot a { color: var(--ink); overflow-wrap: anywhere; }
+  @container (max-width: 1000px) { svg :global(text) { font-size: 16.5px; } }
+  .n { display: none; }
+  @container (max-width: 599px) {
+    .w { display: none; }
+    .n { display: block; }
+    svg :global(text) { font-size: 14px; }
+    h1 { font-size: 25.5cqw; }
+  }
+  @media (max-width: 760px) { .foot { grid-template-columns: 1fr; align-items: start; align-content: start; } }
+</style>
+<script>
+  import { Clock, push, send, settle, still } from '../scripts/clock';
+  for (const svg of document.querySelectorAll<SVGSVGElement>('#retsu svg')) {
+    const $ = (id: string) => svg.querySelector(`[data-id="${id}"]`)!;
+    const path = (id: string) => $(id) as SVGPathElement;
+    const clock = new Clock(svg);
+    const tapes = [0, 1, 2].map((i) => $(`t${i}`));
+    (async () => {
+      while (!still.matches) {
+        await send(clock, $('p'), path('in'), 800);
+        push(tapes[0]!);
+        // n2 answers first and makes the majority. n3 catches up.
+        const slow = send(clock, $('pb'), path('b'), 1150).then(() => push(tapes[2]!));
+        await send(clock, $('pa'), path('a'), 700);
+        push(tapes[1]!);
+        await slow;
+        await clock.run(350);
+        tapes.forEach(settle);
+        if (!tapes[0]!.querySelector(':not(.full)')) {
+          await clock.run(500);
+          for (const t of tapes) [...t.children].slice(4).forEach((c) => c.classList.remove('full'));
+        }
+        await clock.run(500);
+      }
+    })();
+  }
+</script>

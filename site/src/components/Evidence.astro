@@ -1,0 +1,90 @@
+---
+import { faults } from '../data/facts';
+import { line, proc, text } from '../lib/draw';
+const strata = Array.from({ length: 25 }, (_, i) => line(`M0 ${4 + i * 4}H300`, i === 24 ? 'live' : 'idle')).join('');
+const px = (ms: number) => 8 + (ms / 15) * 284;
+const latency = line('M8 70H292', 'idle') + [0, 5, 10, 15].map((m) => line(`M${px(m)} 66V74`, 'idle') + text(px(m), 94, m === 15 ? '15 ms' : String(m), '', m === 15 ? 'end' : m ? 'middle' : 'start')).join('') +
+  [['half', 5.3], ['99%', 12.1]].map(([n, v]) => line(`M${px(v as number)} 70V30`, 'held') + text(px(v as number), 20, `${n} ${v}`, 'strong', 'middle')).join('');
+const loop = ['add', 'run', 'ACK'].map((n, i) => proc(4 + i * 106, 30, 72, 36, n) + (i < 2 ? line(`M${76 + i * 106} 48h34`, 'live') : '')).join('') + line('M252 66V92H40V66', 'dots');
+const plates = [
+  { n: '209,000', unit: 'jobs added a second', who: '32 callers, each sending batches of 100', art: strata, w: 'Dense layers: a hundred jobs in one request' },
+  { n: '45,300', unit: 'jobs added a second', who: '256 callers, one job at a time', art: latency, w: 'Half of the calls took under 5.3 ms, and 99 percent under 12.1 ms' },
+  { n: '43,300', unit: 'jobs a second, start to finish', who: '256 callers: added, run and acknowledged', art: loop, w: 'Add, run, acknowledge, and again' },
+];
+// 357 faults over three runs. Their exact times were not kept, so the marks
+// are spread evenly with a fixed wobble.
+const run = (r: number) => Array.from({ length: faults.injected / faults.runs }, (_, i) => {
+  const x = ((i + 0.5 + 0.45 * Math.sin(i * 12.9898 + r * 78.233)) / 119) * 1000;
+  return `M${x.toFixed(1)} 2V22`;
+}).join('');
+const totals = [
+  [faults.jobs, 'jobs accepted'], [String(faults.injected), 'faults'], ['0', 'lost'], ['0', 'duplicated'], ['3 of 3', 'planted bugs caught'],
+];
+---
+<section id="evidence" class="section" data-surface="light">
+  <div class="wrap">
+    <div class="head">
+      <h2>What was measured</h2>
+      <div class="prose"><p>Three nodes, the callers and the workers, all sharing one laptop with four cores. Each job carried 128 bytes.</p></div>
+    </div>
+    <div class="plates">
+      {plates.map((p) => (
+        <article>
+          <svg viewBox="0 0 300 104" role="img" aria-label={p.w} set:html={p.art} />
+          <p class="num">{p.n}</p>
+          <h3>{p.unit}</h3>
+          <p class="note">{p.who}</p>
+        </article>
+      ))}
+    </div>
+    <div class="base">
+      <article>
+        <p class="num">460</p>
+        <div><h3>a second with one caller</h3><p class="note">Same laptop. Half of the calls took under 2.2 ms.</p></div>
+      </article>
+      <article>
+        <p class="num">4,550</p>
+        <div><h3>a second on three real machines</h3><p class="note">256 callers over a VPN, 9 to 15 ms there and back. Half of the calls took under 45 ms. Here the network sets the pace.</p></div>
+      </article>
+    </div>
+    <div class="faults">
+      <div class="head">
+        <h2>Then it was broken on purpose</h2>
+        <div class="prose"><p>Three runs of four minutes. Processes were killed and frozen, networks split, links cut in one direction, and the majority taken away. Afterwards every node held the same state.</p></div>
+      </div>
+      <div class="runs mono">
+        {[1, 2, 3].map((r) => (
+          <><span>Run {r}</span><svg viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true"><path class="idle" d="M0 12H1000" /><path d={run(r)} stroke="var(--signal)" stroke-width="1" /></svg></>
+        ))}
+      </div>
+      <p class="note">One mark for each fault. Their positions are illustrative.</p>
+      <dl>{totals.map(([n, what]) => <div><dd class="num">{n}</dd><dt>{what}</dt></div>)}</dl>
+      <p class="note">To test the test, three bugs were planted. It caught each one.</p>
+    </div>
+  </div>
+</section>
+<style>
+  .num { font: 700 clamp(2.5rem, 4.6vw, 4rem)/1 var(--display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .plates { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--rule); }
+  .plates article { padding: 24px; }
+  .plates article + article { border-left: 1px solid var(--rule); }
+  .plates svg { margin-bottom: 32px; }
+  .plates .num { font-size: clamp(2.5rem, 4vw, 3.5rem); }
+  .plates svg :global(text) { font-size: 14px; }
+  h3 { margin-top: 10px; }
+  .base { display: grid; grid-template-columns: 2fr 3fr; border: 1px solid var(--rule); border-top: 0; }
+  .base article { padding: 24px; display: grid; gap: 4px; align-content: start; }
+  .base article + article { border-left: 1px solid var(--rule); }
+  .faults { margin-top: clamp(72px, 9vw, 112px); }
+  .runs { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px 16px; align-items: center; margin-bottom: 16px; }
+  .runs svg { height: 24px; }
+  dl { display: flex; flex-wrap: wrap; gap: 28px 48px; margin: 48px 0 24px; padding-top: 24px; border-top: 1px solid var(--axis); }
+  dl div { display: flex; flex-direction: column; }
+  dt { color: var(--ink-2); margin-top: 6px; }
+  dl .num { font-size: clamp(2.25rem, 4vw, 3.25rem); }
+  @media (max-width: 1099px) {
+    .plates, .base { grid-template-columns: minmax(0, 1fr); }
+    .plates article + article, .base article + article { border-left: 0; border-top: 1px solid var(--rule); }
+    .plates svg { max-width: 360px; }
+  }
+</style>

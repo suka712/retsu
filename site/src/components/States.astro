@@ -1,0 +1,127 @@
+---
+import { line, state, text, timer } from '../lib/draw';
+
+const moves = [
+  { id: 'enqueue', name: 'Enqueue', says: 'A new job is READY at once, or SCHEDULED if it was given a delay or a time.' },
+  { id: 'timer', name: 'Timer', says: 'When a delay or a backoff ends, the job becomes READY.' },
+  { id: 'lease', name: 'Lease', says: 'A worker takes the job for a limited time. The attempt count goes up by one and the lease gets a new token.' },
+  { id: 'ack', name: 'ACK', says: 'The work is done, and the job is removed.' },
+  { id: 'nack', name: 'NACK', says: 'The work failed. The job waits, starting around 1 s and growing to at most 10 min, or goes to DEAD at the attempt limit, which is 10 unless you change it.' },
+  { id: 'extend', name: 'EXTEND', says: 'The worker needs longer and renews its lease.' },
+  { id: 'release', name: 'RELEASE', says: 'The worker hands the job back unfinished. This attempt does not count.' },
+  { id: 'expire', name: 'Expiry', says: 'The worker went quiet and the lease ran out. The job is READY again, or DEAD at the attempt limit.' },
+  { id: 'kill', name: 'KILL', says: 'The worker knows that trying again is pointless, so the job goes straight to DEAD.' },
+  { id: 'requeue', name: 'RequeueDead', says: 'Someone gives a dead job a fresh start, with its attempts back at zero.' },
+  { id: 'purge', name: 'Purge', says: 'A dead job is removed after 7 days by a timer, or sooner by PurgeDead.' },
+];
+const e = (ids: string, d: string, cls = 'idle', ...labels: string[]) =>
+  `<g class="edge" data-edge="${ids}"><path d="${d}" class="${cls}" fill="none" marker-end="url(#tip)"/>${labels.join('')}</g>`;
+
+const wide =
+  e('enqueue', 'M125 40V140', 'sent', text(135, 60, 'Enqueue, delayed')) +
+  e('enqueue', 'M345 40V140', 'sent', text(335, 60, 'Enqueue', '', 'end')) +
+  e('timer', 'M190 162H300', 'timed', text(245, 152, 'Timer', '', 'middle')) +
+  e('lease', 'M430 162H550', 'live', text(490, 152, 'Lease', 'signal', 'middle'), text(490, 182, 'new token', '', 'middle')) +
+  e('release', 'M580 140V108H415V140', 'idle', text(498, 100, 'RELEASE', '', 'middle')) +
+  e('expire', 'M610 140V70H385V140', 'timed', text(498, 62, 'Expiry', '', 'middle')) +
+  e('extend', 'M640 140V108H668V140', 'idle', text(676, 112, 'EXTEND')) +
+  e('ack', 'M680 162H748', 'held', text(712, 152, 'ACK', 'steel', 'middle')) +
+  e('nack', 'M580 184V244H125V184', 'timed', text(240, 236, 'NACK, after a backoff')) +
+  e('nack expire kill', 'M615 184V310', 'live', text(627, 236, 'KILL, or out of'), text(627, 254, 'attempts')) +
+  e('requeue', 'M550 332H365V184', 'idle', text(375, 324, 'RequeueDead')) +
+  e('purge', 'M680 332H805V184', 'timed', text(692, 324, '7 days, or'), text(692, 352, 'PurgeDead')) +
+  state(60, 140, 130, 44, 'SCHEDULED') + state(300, 140, 130, 44, 'READY') + state(550, 140, 130, 44, 'LEASED') +
+  state(750, 140, 106, 44, 'removed', 'gone') + state(550, 310, 130, 44, 'DEAD', 'dead');
+const narrow =
+  e('enqueue', 'M62 30V70', 'sent', text(72, 48, 'delayed')) +
+  e('enqueue', 'M282 30V70', 'sent', text(272, 48, 'Enqueue', '', 'end')) +
+  e('timer', 'M118 90H226', 'timed', text(172, 82, 'Timer', '', 'middle')) +
+  e('lease', 'M262 110V230', 'live', text(252, 160, 'Lease', 'signal', 'end')) +
+  e('release expire', 'M306 230V110', 'timed', text(311, 160, 'RELEASE'), text(311, 178, 'Expiry')) +
+  e('extend', 'M338 242H356V262H338', 'idle', text(366, 222, 'EXTEND', '', 'end')) +
+  e('nack', 'M226 242H62V110', 'timed', text(72, 234, 'NACK, backoff')) +
+  e('ack', 'M226 260H150V318H118', 'held', text(158, 290, 'ACK', 'steel')) +
+  e('nack expire kill', 'M282 270V390', 'live', text(272, 332, 'KILL, or out', '', 'end'), text(272, 349, 'of attempts', '', 'end')) +
+  e('requeue', 'M338 410H372V90H338', 'idle', text(376, 446, 'RequeueDead', '', 'end')) +
+  e('purge', 'M226 410H62V338', 'timed', text(72, 402, '7 days, or'), text(72, 428, 'PurgeDead')) +
+  state(6, 70, 112, 40, 'SCHEDULED') + state(226, 70, 112, 40, 'READY') + state(226, 230, 112, 40, 'LEASED') +
+  state(6, 298, 112, 40, 'removed', 'gone') + state(226, 390, 112, 40, 'DEAD', 'dead');
+const label = 'The states SCHEDULED, READY, LEASED, DEAD and removed, and the moves between them. The buttons below describe each move.';
+
+// The code's order: 9 is most urgent, and each lane is first in, first out.
+const waiting = [0, 2, 0, 5, 1, 9, 3, 6, 4, 8];
+const lanes =
+  waiting.map((n, i) => {
+    const y = 34 + i * 20;
+    return line(`M84 ${y + 8}H330`, 'hair') + text(66, y + 5, String(9 - i), '', 'end') +
+      Array.from({ length: n }, (_, k) =>
+        `<rect x="${318 - k * 18}" y="${y - 5}" width="12" height="10" fill="${i === 1 && k === 0 ? 'var(--signal)' : 'var(--steel)'}"/>`).join('');
+  }).join('') +
+  line('M84 22V236', 'held') + line('M352 22V236', 'held') + line('M330 54H384', 'live') +
+  text(84, 14, 'unique key?', '', 'middle') + text(352, 14, 'room in flight?', '', 'middle') + text(388, 58, 'next', 'signal');
+const heap = (x: number, name: string) => {
+  const p: [number, number][] = [[0, 0], [-30, 46], [30, 46], [-45, 92], [-15, 92], [15, 92], [45, 92]];
+  return line(p.slice(1).map(([a, b], i) => { const [c, d] = p[Math.floor(i / 2)]!; return `M${x + c} ${100 + d}L${x + a} ${100 + b}`; }).join(''), 'idle') +
+    p.map(([a, b], i) => `<circle cx="${x + a}" cy="${100 + b}" r="${i ? 6 : 9}" fill="${i ? 'var(--well)' : 'var(--signal)'}" stroke="${i ? 'var(--axis)' : 'none'}"/>`).join('') +
+    line(`M${x} 88V60`, 'timed') + text(x, 230, name, 'strong', 'middle');
+};
+const heaps = line('M70 60H350', 'timed') + timer(210, 34) + line('M210 47V60', 'timed') + text(232, 38, 'every 10 ms') +
+  heap(70, 'jobs') + heap(210, 'unique keys') + heap(350, 'sessions');
+---
+<section id="states" class="section" data-surface="dark">
+  <div class="wrap">
+    <div class="head">
+      <h2>The life of a job</h2>
+      <div class="prose"><p>A job is always in one of four states until it is removed. Workers report back with ACK, NACK, KILL, EXTEND or RELEASE. If a worker says nothing, time decides.</p></div>
+    </div>
+    <figure class="plate graph">
+      <svg class="wide" viewBox="0 0 870 370" role="img" aria-label={label} set:html={wide} />
+      <svg class="narrow" viewBox="0 0 380 456" role="img" aria-label={label} set:html={narrow} />
+      <div class="moves" role="group" aria-label="Moves between states">
+        {moves.map((m) => <button type="button" data-move={m.id} data-says={m.says} aria-pressed="false">{m.name}</button>)}
+      </div>
+      <p class="says" aria-live="polite">Pick a move to follow it.</p>
+      <noscript><ul>{moves.map((m) => <li><b>{m.name}</b>: {m.says}</li>)}</ul></noscript>
+    </figure>
+    <div class="pair">
+      <figure class="plate">
+        <h3>Ten priorities</h3>
+        <svg viewBox="0 0 430 244" role="img" aria-label="Ten lanes of waiting jobs, priority 9 at the top. The oldest job in the highest lane that is not empty goes next." set:html={lanes} />
+        <figcaption>The highest first, then the oldest. A queue can be paused, or limited in how many jobs are out at once.</figcaption>
+      </figure>
+      <figure class="plate">
+        <h3>Three heaps of timers</h3>
+        <svg viewBox="0 0 430 244" role="img" aria-label="Three heaps, for jobs, unique keys and sessions. The leader checks the top of each every 10 ms." set:html={heaps} />
+        <figcaption>What is due soonest sits on top, so the leader only looks at the tops. If nothing is due, it writes nothing.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+<style is:global>
+  #states .graph svg { margin-inline: auto; }
+  #states .narrow { max-width: 460px; }
+  #states .edge { transition: opacity 160ms var(--snap); }
+  #states [data-on] .edge:not(.on) { opacity: 0.22; }
+  #states .edge.on path { stroke: var(--signal); stroke-width: 2.5; }
+  #states .edge.on text { fill: var(--ink); }
+  #states .moves { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+  #states .says { margin-top: 16px; min-height: 3.2em; max-width: 65ch; }
+  #states .pair { display: grid; grid-template-columns: 1fr 1fr; margin-top: 24px; gap: 24px; }
+  #states .pair h3 { margin-bottom: 20px; }
+  #states .pair svg { max-width: 480px; }
+  @media (max-width: 1099px) { #states .pair { grid-template-columns: minmax(0, 1fr); } }
+</style>
+<script>
+  const graph = document.querySelector<HTMLElement>('#states .graph')!;
+  const says = graph.querySelector('.says')!;
+  graph.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest<HTMLElement>('[data-move]');
+    if (!b) return;
+    const on = b.getAttribute('aria-pressed') !== 'true';
+    graph.querySelectorAll('[data-move]').forEach((x) => x.setAttribute('aria-pressed', String(on && x === b)));
+    graph.querySelectorAll('.edge').forEach((x) =>
+      x.classList.toggle('on', on && x.getAttribute('data-edge')!.split(' ').includes(b.dataset.move!)));
+    graph.toggleAttribute('data-on', on);
+    says.textContent = on ? b.dataset.says! : 'Pick a move to follow it.';
+  });
+</script>

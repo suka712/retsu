@@ -1,0 +1,69 @@
+---
+import { failover } from '../data/facts';
+import { line, node, packet, proc, tape, text } from '../lib/draw';
+const spots: [number, number][] = [[196, 10], [330, 122], [196, 234]];
+const ports: [string, string][] = [
+  ['c0', 'M92 150H140V50H196'], ['c1', 'M92 160H330'], ['c2', 'M92 170H140V274H196'],
+];
+const links: [string, string][] = [
+  ['l01', 'M296 50H380V122'], ['l12', 'M380 202V274H296'], ['l02', 'M246 90V234'],
+];
+const art =
+  ports.map(([id, d]) => line(d, 'hair', { id })).join('') + links.map(([id, d]) => line(d, 'idle', { id })).join('') +
+  proc(4, 140, 88, 40, 'producer') + text(48, 200, 'seq 1', 'steel', 'middle') +
+  spots.map(([x, y], i) =>
+    node(x, y, 100, 80, { leader: i === 0, id: `n${i}` }) + text(x + 14, y + 28, `n${i + 1}`, 'strong') +
+    `<text x="${x + 14}" y="${y + 46}" data-id="r${i}">${i ? 'follower' : 'leader'}</text>` + tape(x + 14, y + 56, 7, 3, 10, `t${i}`) +
+    `<circle data-id="w${i}" class="wait" cx="${x + 80}" cy="${y + 23}" r="8" pathLength="1"/>`).join('') +
+  packet('p') + packet('q0') + packet('q1');
+---
+<section id="failover" class="section" data-surface="dark">
+  <div class="wrap">
+    <div class="head">
+      <h2>Now kill the leader</h2>
+      <div class="prose"><p>A producer keeps adding jobs. Stop the leader and see how long the queue takes to accept the next one. The other two notice the silence, elect a new leader, and carry on with everything that was committed.</p></div>
+    </div>
+    <div class="lab plate">
+      <svg viewBox="0 0 436 324" role="img" aria-label="A producer and three nodes, n1, n2 and n3. The text beside it reports what is happening." set:html={art} />
+      <div class="panel">
+        <p class="watch"><span id="watch">0.00</span> s</p>
+        <p id="phase" aria-live="polite">n1 leads. Jobs are being accepted.</p>
+        <div class="controls">
+          <button type="button" id="kill" class="kill">Kill the leader</button>
+          <button type="button" id="restart" disabled>Restart a node</button>
+        </div>
+        <div class="pick" role="group" aria-label="Election timeout">
+          <span class="mono">Election timeout</span>
+          {Object.entries(failover).map(([ms, f]) => <button type="button" data-timeout={ms} aria-pressed={ms === '1000' ? 'true' : 'false'}>{f.label}</button>)}
+        </div>
+        <table class="mono">
+          <caption>Measured over 10 kills, to the next accepted job</caption>
+          <thead><tr><th scope="col">Timeout</th><th scope="col">Median</th><th scope="col">Worst</th></tr></thead>
+          <tbody>{Object.entries(failover).map(([ms, f]) => <tr data-row={ms}><th scope="row">{f.label}</th><td>{f.median} s</td><td>{f.worst} s</td></tr>)}</tbody>
+        </table>
+      </div>
+    </div>
+    <p class="note under">This is a simulation. It replays the measured median at real speed; it is not connected to a cluster.</p>
+  </div>
+</section>
+<style is:global>
+  #failover .lab { display: grid; grid-template-columns: 6fr 5fr; gap: 32px 48px; align-items: center; }
+  #failover .watch { font: 400 1.25rem/1 var(--mono); color: var(--ink-2); }
+  #failover #watch { font: 700 clamp(3.5rem, 7vw, 5.5rem)/1 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; color: var(--ink); }
+  #failover .hot #watch { color: var(--signal); }
+  #failover #phase { min-height: 3.2em; margin: 14px 0 18px; }
+  #failover .controls, #failover .pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #failover .pick { margin: 18px 0 24px; }
+  #failover .pick span { color: var(--ink-2); margin-right: 8px; }
+  #failover .kill { background: var(--signal); border-color: var(--signal); color: var(--on-signal); font-weight: 500; }
+  #failover .kill:disabled { background: none; color: var(--ink); border-color: var(--axis); }
+  #failover table { width: 100%; border-collapse: collapse; }
+  #failover caption { text-align: left; color: var(--ink-2); padding-bottom: 8px; }
+  #failover :is(th, td) { text-align: left; font-weight: 400; padding: 6px 0; border-top: 1px solid var(--rule); }
+  #failover thead th { color: var(--muted); }
+  #failover .wait { fill: none; stroke: var(--signal); stroke-width: 3; stroke-dasharray: 0 1; transform-box: fill-box; transform-origin: center; transform: rotate(-90deg); }
+  #failover .off { opacity: 0.25; }
+  #failover .under { margin-top: 16px; }
+  @media (max-width: 1099px) { #failover .lab { grid-template-columns: minmax(0, 1fr); } #failover .lab svg { max-width: 520px; } }
+</style>
+<script>import '../scripts/failover';</script>

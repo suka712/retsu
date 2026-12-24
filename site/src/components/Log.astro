@@ -1,0 +1,65 @@
+---
+import { operations, snapshot } from '../data/facts';
+---
+<section id="log" class="section" data-surface="light">
+  <div class="wrap">
+    <div class="head">
+      <h2>Thirteen things can happen</h2>
+      <div class="prose"><p>This is every operation the log can hold. Nothing else can change the state, so a new leader already knows who holds which job, and a restarted node can work it all out again.</p></div>
+    </div>
+    <ul class="ops">
+      {operations.map((o) => (
+        <li>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d={o.g} fill="none" /></svg>
+          <h3 class="mono">{o.op}</h3>
+          <p class="note">{o.does}</p>
+        </li>
+      ))}
+    </ul>
+    <div class="snap">
+      <h3>The log does not grow for ever</h3>
+      <p class="note">After 16,384 entries or 64 MiB, a node saves its state as a snapshot and cuts the old log away.</p>
+      <div class="tape" role="img" aria-label="A row of log entries, cut by a line. Those before the line are now in the snapshot.">
+        {Array.from({ length: 48 }, (_, i) => <i class={i < 36 ? 'old' : i < 42 ? 'new' : ''} style={`--i:${i}`}></i>)}
+        <b></b>
+      </div>
+      <p class="mono ends"><span>in the snapshot</span><span>still in the log</span></p>
+      <h3>With a million jobs in memory</h3>
+      <dl>
+        {snapshot.map((s) => (
+          <div>
+            <dt>{s.label}</dt>
+            <dd class="num">{s.value}</dd>
+            <dd class="scale"><i class={s.label === 'Pause' ? 'hot' : ''} style={`width:${(s.s / 0.7) * 100}%`}></i></dd>
+            <dd class="note">{s.note}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  </div>
+</section>
+<style>
+  .ops { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); border: 1px solid var(--rule); border-width: 1px 0 0 1px; }
+  .ops li { border: 1px solid var(--rule); border-width: 0 1px 1px 0; padding: 18px; }
+  .ops li:last-child { grid-column: 1 / -1; } /* 13 is one over in 2, 3 and 4 columns */
+  .ops svg { width: 32px; height: 32px; margin-bottom: 20px; }
+  .ops path { stroke: var(--ink); stroke-width: 1.25; }
+  .ops h3 { font-weight: 500; font-size: 0.9375rem; }
+  .snap { margin-top: clamp(56px, 8vw, 96px); }
+  .snap h3 + .note { margin-top: 6px; }
+  .tape { position: relative; display: grid; grid-template-columns: repeat(48, 1fr); height: 44px; margin-top: 32px; }
+  .tape i { border: 1px solid var(--axis); border-right-width: 0; }
+  .tape i:last-of-type { border-right-width: 1px; }
+  .tape .old { background: color-mix(in srgb, var(--steel) 35%, transparent); }
+  .tape .new { background: var(--steel); }
+  .tape b { position: absolute; left: 75%; top: -14px; bottom: -14px; width: 3px; margin-left: -1px; background: var(--signal); }
+  .ends { display: flex; margin: 20px 0 56px; color: var(--ink-2); }
+  .ends span { width: 75%; }
+  .ends span + span { width: 25%; padding-left: 8px; }
+  dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 16px; }
+  dl > div { border-top: 1px solid var(--axis); padding-top: 12px; }
+  .num { font: 700 clamp(1.75rem, 4.4vw, 3.5rem)/1.1 var(--display); letter-spacing: -0.03em; white-space: nowrap; }
+  .scale { height: 8px; margin: 12px 0; background: var(--well); }
+  .scale i { display: block; height: 100%; background: var(--steel); }
+  .scale .hot { background: var(--signal); }
+</style>

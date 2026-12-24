@@ -1,0 +1,40 @@
+---
+import { sections } from '../data/facts';
+---
+<header class="bar mono">
+  <nav aria-label="Sections">
+    <button type="button" id="index" aria-expanded="false" aria-controls="segments">Sections</button>
+    <ol id="segments">
+      {sections.map((s, i) => (
+        <li><a href={`#${s.id}`} data-seg={i} aria-current={i === 0 ? 'true' : undefined}>
+          <span>{String(i).padStart(2, '0')}</span> {s.name}
+        </a></li>
+      ))}
+    </ol>
+    <p id="here" aria-hidden="true">00 Retsu</p>
+  </nav>
+  <div class="progress"></div>
+</header>
+<style>
+  .bar { position: fixed; z-index: 5; inset: 0 0 auto; height: var(--bar); background: var(--panel); border-bottom: 1px solid var(--rule); }
+  ol { display: flex; height: 43px; }
+  li { flex: 1; border-right: 1px solid var(--rule); }
+  a { display: flex; gap: 8px; align-items: center; height: 100%; padding: 0 12px; text-decoration: none; color: var(--muted); white-space: nowrap; }
+  a:hover { color: var(--ink); }
+  a:focus-visible { outline-offset: -3px; }
+  a[aria-current] { color: var(--ink); background: var(--well); }
+  a[aria-current] span { color: var(--signal); }
+  .progress { position: absolute; left: 0; bottom: -2px; width: 100%; height: 2px; background: var(--signal); transform: scaleX(0); transform-origin: left; }
+  #index, #here { display: none; }
+  @media (max-width: 1199px) { a span { display: none; } a { justify-content: center; padding: 0 6px; } }
+  @media (max-width: 899px) {
+    nav { display: flex; justify-content: space-between; align-items: center; }
+    #here { display: block; padding-right: 20px; }
+    #index { display: block; border: 0; border-right: 1px solid var(--rule); min-height: 43px; padding: 0 20px; }
+    ol { display: none; position: absolute; top: 100%; inset-inline: 0; height: auto; flex-direction: column; background: var(--panel); border-bottom: 1px solid var(--rule); }
+    #index[aria-expanded='true'] + ol { display: flex; }
+    li { border: 0; border-top: 1px solid var(--rule); }
+    a { min-height: 44px; justify-content: flex-start; padding: 0 20px; }
+    a span { display: inline; }
+  }
+</style>

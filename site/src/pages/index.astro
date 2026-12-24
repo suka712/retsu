@@ -1,0 +1,55 @@
+---
+import '@fontsource/archivo/latin-700.css';
+import '@fontsource/ibm-plex-sans/latin-400.css';
+import '@fontsource/ibm-plex-sans/latin-600.css';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '@fontsource/ibm-plex-mono/latin-500.css';
+import '../styles/tokens.css';
+import '../styles/base.css';
+import '../styles/diagrams.css';
+import CommitBar from '../components/CommitBar.astro';
+import LogRail from '../components/LogRail.astro';
+import Hero from '../components/Hero.astro';
+import Path from '../components/Path.astro';
+import Batch from '../components/Batch.astro';
+import Log from '../components/Log.astro';
+import States from '../components/States.astro';
+import Invariants from '../components/Invariants.astro';
+import Failover from '../components/Failover.astro';
+import Evidence from '../components/Evidence.astro';
+import Limits from '../components/Limits.astro';
+const about = 'Retsu is a distributed job queue in Go. This page draws how it works: one replicated log, three nodes, and what happens when one of them dies.';
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Retsu, a distributed job queue in Go</title>
+    <meta name="description" content={about} />
+    <meta property="og:title" content="Retsu" />
+    <meta property="og:description" content={about} />
+    <meta name="theme-color" content="#141619" />
+    <link rel="icon" type="image/svg+xml" href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/favicon.svg`} />
+    <script is:inline>document.documentElement.classList.add('js')</script>
+  </head>
+  <body>
+    <a class="skip" href="#path">Skip to content</a>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <defs>
+        <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <path d="M0 0V5" stroke="var(--signal)" stroke-width="1.6" />
+        </pattern>
+        <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+          <path d="M0 0.5L7.500 4L0 7.500z" fill="context-stroke" stroke="none" />
+        </marker>
+      </defs>
+    </svg>
+    <CommitBar />
+    <main>
+      <Hero /><Path /><Batch /><Log /><States /><Invariants /><Failover /><Evidence /><Limits />
+    </main>
+    <LogRail />
+    <script>import '../scripts/rail';</script>
+  </body>
+</html>
