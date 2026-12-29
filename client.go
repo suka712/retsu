@@ -395,8 +395,11 @@ func (c *Client) EnqueueMany(ctx context.Context, jobs []Job) ([]Receipt, error)
 // Lease takes up to n jobs, waiting up to wait for the first. Most programs
 // should use Worker, which also renews leases and settles results.
 func (c *Client) Lease(ctx context.Context, queue, worker string, n int, lease, wait time.Duration) ([]*pb.LeasedJob, error) {
-	req := &pb.LeaseRequest{Queue: queue, Worker: worker, MaxJobs: uint32(n), LeaseMs: millis(lease), WaitMs: millis(wait)}
+	req := &pb.LeaseRequest{Queue: queue, Worker: worker, MaxJobs: uint32(n), LeaseMs: millis(lease)}
+	start := time.Now()
 	res, err := call(ctx, c, wait+attemptTimeout, func(ctx context.Context, api pb.RetsuClient) (*pb.LeaseResponse, error) {
+		// If a leader is lost meanwhile, the next one has only the rest of the time.
+		req.WaitMs = millis(max(0, wait-time.Since(start)))
 		return api.Lease(ctx, req)
 	})
 	return res.GetJobs(), err
