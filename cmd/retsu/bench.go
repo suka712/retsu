@@ -59,6 +59,8 @@ func runBench(ctx context.Context, fs *flag.FlagSet, args []string) error {
 
 	var (
 		enqueued, completed atomic.Int64
+		failed              atomic.Int64
+		firstError          sync.Once
 		calls, delivery     latencies
 		producing, consumer sync.WaitGroup
 	)
@@ -92,6 +94,9 @@ func runBench(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		t := time.Now()
 		// Not pctx: a call cut off at the end would count for nothing.
 		if _, err := c.EnqueueMany(ctx, jobs); err != nil {
+			failed.Add(1)
+			firstError.Do(func() { fmt.Println("enqueue failed:", err) })
+			time.Sleep(10 * time.Millisecond)
 			return
 		}
 		calls.add(time.Since(t))
@@ -127,6 +132,9 @@ func runBench(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	sent := time.Since(start)
 	fmt.Printf("enqueued   %d jobs, %.0f/s\n", enqueued.Load(), float64(enqueued.Load())/sent.Seconds())
 	fmt.Printf("  call     %v\n", &calls)
+	if n := failed.Load(); n > 0 {
+		fmt.Printf("  FAILED   %d calls; the numbers above mean little\n", n)
+	}
 	if *mode == "enqueue" {
 		return nil
 	}
