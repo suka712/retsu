@@ -34,6 +34,16 @@ var (
 	ErrStaleSession = errors.New("request was already answered")
 )
 
+// FullError means that a queue has no room for more jobs.
+type FullError struct {
+	Queue string
+	Limit uint64
+}
+
+func (e FullError) Error() string {
+	return fmt.Sprintf("queue %q is full: it is limited to %d unfinished jobs", e.Queue, e.Limit)
+}
+
 // Result is what applying one operation produced.
 type Result struct {
 	Msg proto.Message
@@ -143,11 +153,11 @@ func (f *FSM) ApplyCommand(cmd *pb.Command) []Result {
 func (f *FSM) applyOp(op *pb.Op) Result {
 	switch o := op.Op.(type) {
 	case *pb.Op_Enqueue:
-		return f.once(o.Enqueue.Session, func() proto.Message { return f.enqueue(o.Enqueue) })
+		return f.once(o.Enqueue.Session, func() Result { return f.enqueue(o.Enqueue) })
 	case *pb.Op_Lease:
 		return Result{Msg: f.lease(o.Lease)}
 	case *pb.Op_Settle:
-		return f.once(o.Settle.Session, func() proto.Message { return f.settle(o.Settle) })
+		return f.once(o.Settle.Session, func() Result { return Result{Msg: f.settle(o.Settle)} })
 	case *pb.Op_Cancel:
 		j := f.jobs[o.Cancel.Id]
 		if j == nil {
@@ -258,12 +268,45 @@ func (f *FSM) kill(j *job) {
 	f.releaseUnique(j)
 }
 
-func (f *FSM) enqueue(r *pb.EnqueueRequest) *pb.EnqueueResponse {
+// checkRoom reports whether the queues have room for all of these jobs.
+func (f *FSM) checkRoom(jobs []*pb.NewJob) error {
+	var adding map[*queue]uint64
+	var keys map[string]bool
+	for _, n := range jobs {
+		q := f.queues[n.Queue]
+		if q == nil || q.cfg.MaxJobs == 0 {
+			continue
+		}
+		if n.UniqueKey != "" {
+			key := n.Queue + "\x00" + n.UniqueKey
+			if q.uniq[n.UniqueKey] != nil || keys[key] {
+				continue // a duplicate takes no room
+			}
+			if keys == nil {
+				keys = map[string]bool{}
+			}
+			keys[key] = true
+		}
+		if adding == nil {
+			adding = map[*queue]uint64{}
+		}
+		adding[q]++
+		if q.unfinished()+adding[q] > q.cfg.MaxJobs {
+			return FullError{Queue: q.name, Limit: q.cfg.MaxJobs}
+		}
+	}
+	return nil
+}
+
+func (f *FSM) enqueue(r *pb.EnqueueRequest) Result {
+	if err := f.checkRoom(r.Jobs); err != nil {
+		return Result{Err: err}
+	}
 	out := make([]*pb.Enqueued, len(r.Jobs))
 	for i, n := range r.Jobs {
 		out[i] = f.enqueueOne(n, "")
 	}
-	return &pb.EnqueueResponse{Jobs: out}
+	return Result{Msg: &pb.EnqueueResponse{Jobs: out}}
 }
 
 func (f *FSM) enqueueOne(n *pb.NewJob, schedule string) *pb.Enqueued {
@@ -451,6 +494,10 @@ func (f *FSM) fire(r *pb.FireSchedule) {
 	n := &pb.NewJob{
 		Queue: s.Job.Queue, Kind: s.Job.Kind, Payload: s.Job.Payload, Priority: s.Job.Priority,
 		MaxAttempts: s.Job.MaxAttempts, UniqueKey: s.Job.UniqueKey, UniqueTtlMs: s.Job.UniqueTtlMs,
+	}
+	if f.checkRoom([]*pb.NewJob{n}) != nil {
+		s.SkippedTotal++
+		return
 	}
 	s.LastJobId = f.enqueueOne(n, s.Name).Id
 	s.FiredTotal++

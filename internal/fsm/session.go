@@ -13,9 +13,11 @@ type session struct {
 	replies  map[uint64]proto.Message
 }
 
-func (f *FSM) once(s *pb.Session, do func() proto.Message) Result {
+// once applies a request unless it was applied before. One that failed changed
+// nothing, so it is not remembered and may be tried again.
+func (f *FSM) once(s *pb.Session, do func() Result) Result {
 	if s.GetClientId() == 0 {
-		return Result{Msg: do()}
+		return do()
 	}
 	ss := f.sessions[s.ClientId]
 	if ss == nil {
@@ -32,9 +34,11 @@ func (f *FSM) once(s *pb.Session, do func() proto.Message) Result {
 	if m, ok := ss.replies[s.Seq]; ok {
 		return Result{Msg: m}
 	}
-	m := do()
-	ss.replies[s.Seq] = m
-	return Result{Msg: m}
+	r := do()
+	if r.Err == nil {
+		ss.replies[s.Seq] = r.Msg
+	}
+	return r
 }
 
 func (s *session) forgetBelow(n uint64) {

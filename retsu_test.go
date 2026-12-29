@@ -365,6 +365,24 @@ func TestLimitsAreEnforced(t *testing.T) {
 	}
 }
 
+func TestQueueFull(t *testing.T) {
+	c, ctx := single(t)
+	if err := c.ConfigureQueue(ctx, "q", retsu.QueueConfig{MaxJobs: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.EnqueueMany(ctx, queued(5)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Enqueue(ctx, retsu.Job{Queue: "q"}); !errors.Is(err, retsu.ErrQueueFull) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := c.Enqueue(ctx, retsu.Job{Queue: "other"}); err != nil {
+		t.Fatal("another queue was affected: ", err)
+	}
+	work(t, retsu.Worker{Client: c, Handler: func(context.Context, *retsu.Task) error { return nil }})
+	eventually(t, "room again", func() bool { _, err := c.Enqueue(ctx, retsu.Job{Queue: "q"}); return err == nil })
+}
+
 // TestGrowAndShrink starts with one node, adds two, and retires the first,
 // with a client that was only ever told about the first.
 func TestGrowAndShrink(t *testing.T) {

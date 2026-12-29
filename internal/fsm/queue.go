@@ -57,6 +57,7 @@ func withDefaults(c *pb.QueueConfig) *pb.QueueConfig {
 		MaxInFlight:     c.GetMaxInFlight(),
 		Paused:          c.GetPaused(),
 		DeadRetentionMs: c.GetDeadRetentionMs(),
+		MaxJobs:         c.GetMaxJobs(),
 	}
 	if out.MaxAttempts == 0 {
 		out.MaxAttempts = DefaultMaxAttempts
@@ -71,6 +72,11 @@ func withDefaults(c *pb.QueueConfig) *pb.QueueConfig {
 		out.DeadRetentionMs = DefaultRetentionMs
 	}
 	return out
+}
+
+// unfinished is how many jobs are waiting or running.
+func (q *queue) unfinished() uint64 {
+	return q.counts[pb.JobState_JOB_STATE_READY] + q.counts[pb.JobState_JOB_STATE_SCHEDULED] + q.counts[pb.JobState_JOB_STATE_LEASED]
 }
 
 // available is how many jobs could be leased right now.

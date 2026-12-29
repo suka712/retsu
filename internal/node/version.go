@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/hashicorp/raft"
 	pb "github.com/suka712/retsu/api/retsuv1"
@@ -16,7 +17,27 @@ const clockVersion = 1
 type VersionError struct{ Runs, Needs uint32 }
 
 func (e *VersionError) Error() string {
-	return fmt.Sprintf("the cluster runs at version %d and this needs %d; upgrade every node first", e.Runs, e.Needs)
+	return fmt.Sprintf("the cluster runs at version %d and this needs %d; every node must be upgraded and running first", e.Runs, e.Needs)
+}
+
+// waitForVersion returns an error unless the cluster runs at version v. If it is
+// just about to, as in the first moments of a new cluster, it waits.
+func (n *Node) waitForVersion(ctx context.Context, v uint32) error {
+	for range 100 {
+		runs := n.fsm.Version()
+		if runs >= v {
+			return nil
+		}
+		if n.supported() < v {
+			return &VersionError{Runs: runs, Needs: v}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	return ErrUncertain
 }
 
 // supported is the newest version that every member has lately said it can run.

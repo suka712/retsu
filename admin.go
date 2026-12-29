@@ -13,6 +13,7 @@ type QueueConfig struct {
 	BackoffBase   time.Duration // 1s, doubling per attempt with jitter
 	BackoffMax    time.Duration // 10m
 	MaxInFlight   int           // unlimited; caps jobs running at once across all workers
+	MaxJobs       int           // unlimited; more enqueues fail with ErrQueueFull. Dead jobs do not count
 	Paused        bool          // hand out no jobs
 	DeadRetention time.Duration // 7 days
 }
@@ -22,7 +23,7 @@ type QueueConfig struct {
 func (c *Client) ConfigureQueue(ctx context.Context, name string, q QueueConfig) error {
 	req := &pb.PutQueueRequest{Name: name, Config: &pb.QueueConfig{
 		MaxAttempts: uint32(q.MaxAttempts), BackoffBaseMs: millis(q.BackoffBase), BackoffMaxMs: millis(q.BackoffMax),
-		MaxInFlight: uint32(q.MaxInFlight), Paused: q.Paused, DeadRetentionMs: millis(q.DeadRetention),
+		MaxInFlight: uint32(q.MaxInFlight), MaxJobs: uint64(max(q.MaxJobs, 0)), Paused: q.Paused, DeadRetentionMs: millis(q.DeadRetention),
 	}}
 	_, err := call(ctx, c, attemptTimeout, func(ctx context.Context, api pb.RetsuClient) (*pb.PutQueueResponse, error) {
 		return api.PutQueue(ctx, req)

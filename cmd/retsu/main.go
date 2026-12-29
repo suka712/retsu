@@ -178,6 +178,7 @@ func queue(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	fs.DurationVar(&q.BackoffBase, "backoff", 0, "delay after the first failure (default 1s)")
 	fs.DurationVar(&q.BackoffMax, "backoff-max", 0, "longest delay (default 10m)")
 	fs.IntVar(&q.MaxInFlight, "in-flight", 0, "limit on jobs running at once (default none)")
+	fs.IntVar(&q.MaxJobs, "max-jobs", 0, "limit on unfinished jobs, past which enqueues fail (default none)")
 	fs.BoolVar(&q.Paused, "paused", false, "stop handing out jobs")
 	fs.DurationVar(&q.DeadRetention, "keep-dead", 0, "how long to keep dead jobs (default 168h)")
 	fs.Usage = func() {

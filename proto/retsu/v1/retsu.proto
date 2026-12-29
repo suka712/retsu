@@ -186,6 +186,8 @@ message QueueConfig {
   bool paused = 5;
   // How long dead jobs are kept.
   int64 dead_retention_ms = 6;
+  // Cap on jobs waiting or running; 0 is unlimited. Dead ones do not count.
+  uint64 max_jobs = 7;
 }
 
 message PutQueueRequest {
@@ -297,6 +299,10 @@ message RemoveNodeRequest {
 }
 
 message RemoveNodeResponse {}
+
+// Full is attached to RESOURCE_EXHAUSTED errors: there was no room for the jobs,
+// and none of them were added.
+message Full {}
 
 // NotLeader is attached to FAILED_PRECONDITION errors.
 message NotLeader {

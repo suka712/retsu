@@ -1272,8 +1272,10 @@ type QueueConfig struct {
 	Paused      bool   `protobuf:"varint,5,opt,name=paused,proto3" json:"paused,omitempty"`
 	// How long dead jobs are kept.
 	DeadRetentionMs int64 `protobuf:"varint,6,opt,name=dead_retention_ms,json=deadRetentionMs,proto3" json:"dead_retention_ms,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Cap on jobs waiting or running; 0 is unlimited. Dead ones do not count.
+	MaxJobs       uint64 `protobuf:"varint,7,opt,name=max_jobs,json=maxJobs,proto3" json:"max_jobs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *QueueConfig) Reset() {
@@ -1344,6 +1346,13 @@ func (x *QueueConfig) GetPaused() bool {
 func (x *QueueConfig) GetDeadRetentionMs() int64 {
 	if x != nil {
 		return x.DeadRetentionMs
+	}
+	return 0
+}
+
+func (x *QueueConfig) GetMaxJobs() uint64 {
+	if x != nil {
+		return x.MaxJobs
 	}
 	return 0
 }
@@ -2475,6 +2484,44 @@ func (*RemoveNodeResponse) Descriptor() ([]byte, []int) {
 	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{37}
 }
 
+// Full is attached to RESOURCE_EXHAUSTED errors: there was no room for the jobs,
+// and none of them were added.
+type Full struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Full) Reset() {
+	*x = Full{}
+	mi := &file_retsu_v1_retsu_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Full) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Full) ProtoMessage() {}
+
+func (x *Full) ProtoReflect() protoreflect.Message {
+	mi := &file_retsu_v1_retsu_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Full.ProtoReflect.Descriptor instead.
+func (*Full) Descriptor() ([]byte, []int) {
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{38}
+}
+
 // NotLeader is attached to FAILED_PRECONDITION errors.
 type NotLeader struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2485,7 +2532,7 @@ type NotLeader struct {
 
 func (x *NotLeader) Reset() {
 	*x = NotLeader{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[38]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2497,7 +2544,7 @@ func (x *NotLeader) String() string {
 func (*NotLeader) ProtoMessage() {}
 
 func (x *NotLeader) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[38]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2510,7 +2557,7 @@ func (x *NotLeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotLeader.ProtoReflect.Descriptor instead.
 func (*NotLeader) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{38}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *NotLeader) GetLeaderApiAddr() string {
@@ -2617,14 +2664,15 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\x04jobs\x18\x01 \x03(\v2\r.retsu.v1.JobR\x04jobs\"\"\n" +
 	"\x10CancelJobRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\"\x13\n" +
-	"\x11CancelJobResponse\"\xe6\x01\n" +
+	"\x11CancelJobResponse\"\x81\x02\n" +
 	"\vQueueConfig\x12!\n" +
 	"\fmax_attempts\x18\x01 \x01(\rR\vmaxAttempts\x12&\n" +
 	"\x0fbackoff_base_ms\x18\x02 \x01(\x03R\rbackoffBaseMs\x12$\n" +
 	"\x0ebackoff_max_ms\x18\x03 \x01(\x03R\fbackoffMaxMs\x12\"\n" +
 	"\rmax_in_flight\x18\x04 \x01(\rR\vmaxInFlight\x12\x16\n" +
 	"\x06paused\x18\x05 \x01(\bR\x06paused\x12*\n" +
-	"\x11dead_retention_ms\x18\x06 \x01(\x03R\x0fdeadRetentionMs\"T\n" +
+	"\x11dead_retention_ms\x18\x06 \x01(\x03R\x0fdeadRetentionMs\x12\x19\n" +
+	"\bmax_jobs\x18\a \x01(\x04R\amaxJobs\"T\n" +
 	"\x0fPutQueueRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12-\n" +
 	"\x06config\x18\x02 \x01(\v2\x15.retsu.v1.QueueConfigR\x06config\"\x12\n" +
@@ -2699,7 +2747,8 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\x0fAddNodeResponse\"#\n" +
 	"\x11RemoveNodeRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x14\n" +
-	"\x12RemoveNodeResponse\"3\n" +
+	"\x12RemoveNodeResponse\"\x06\n" +
+	"\x04Full\"3\n" +
 	"\tNotLeader\x12&\n" +
 	"\x0fleader_api_addr\x18\x01 \x01(\tR\rleaderApiAddr*}\n" +
 	"\bJobState\x12\x19\n" +
@@ -2741,7 +2790,7 @@ func file_retsu_v1_retsu_proto_rawDescGZIP() []byte {
 }
 
 var file_retsu_v1_retsu_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_retsu_v1_retsu_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
+var file_retsu_v1_retsu_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
 var file_retsu_v1_retsu_proto_goTypes = []any{
 	(JobState)(0),                  // 0: retsu.v1.JobState
 	(Settlement_Action)(0),         // 1: retsu.v1.Settlement.Action
@@ -2783,7 +2832,8 @@ var file_retsu_v1_retsu_proto_goTypes = []any{
 	(*AddNodeResponse)(nil),        // 37: retsu.v1.AddNodeResponse
 	(*RemoveNodeRequest)(nil),      // 38: retsu.v1.RemoveNodeRequest
 	(*RemoveNodeResponse)(nil),     // 39: retsu.v1.RemoveNodeResponse
-	(*NotLeader)(nil),              // 40: retsu.v1.NotLeader
+	(*Full)(nil),                   // 40: retsu.v1.Full
+	(*NotLeader)(nil),              // 41: retsu.v1.NotLeader
 }
 var file_retsu_v1_retsu_proto_depIdxs = []int32{
 	2,  // 0: retsu.v1.EnqueueRequest.session:type_name -> retsu.v1.Session
@@ -2854,7 +2904,7 @@ func file_retsu_v1_retsu_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_retsu_v1_retsu_proto_rawDesc), len(file_retsu_v1_retsu_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   39,
+			NumMessages:   40,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

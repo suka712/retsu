@@ -34,6 +34,12 @@ import (
 // ErrNotFound is returned for a job or schedule that does not exist.
 var ErrNotFound = errors.New("retsu: not found")
 
+// ErrQueueFull is returned when there is no room for more jobs, either in the
+// queue (see QueueConfig.MaxJobs) or in the cluster's memory. None of the call's
+// jobs were added. The client does not retry: the producer knows best whether to
+// wait, slow down or drop the work.
+var ErrQueueFull = errors.New("retsu: queue full")
+
 // attemptTimeout is how long to wait on one node before asking another. It
 // bounds how long a frozen or partitioned leader can hold up a call.
 const attemptTimeout = 5 * time.Second
@@ -238,6 +244,13 @@ func call[T any](ctx context.Context, c *Client, timeout time.Duration, f func(c
 			c.setLeader(addr, "")
 		case codes.NotFound:
 			return zero, ErrNotFound
+		case codes.ResourceExhausted:
+			for _, d := range st.Details() {
+				if _, ok := d.(*pb.Full); ok {
+					return zero, fmt.Errorf("%w: %s", ErrQueueFull, st.Message())
+				}
+			}
+			return zero, fmt.Errorf("retsu: %s", st.Message()) // a message too big
 		default:
 			return zero, fmt.Errorf("retsu: %s", st.Message())
 		}

@@ -135,8 +135,8 @@ func (b *batcher) submit(ctx context.Context, batch []*proposal) {
 func (n *Node) submit(ctx context.Context, op *pb.Op) (*proposal, error) {
 	needs := fsm.Needs(op)
 	if needs > 0 && n.IsLeader() {
-		if runs := n.fsm.Version(); runs < needs {
-			return nil, &VersionError{Runs: runs, Needs: needs}
+		if err := n.waitForVersion(ctx, needs); err != nil {
+			return nil, err
 		}
 	}
 	return n.enqueue(ctx, op, needs)

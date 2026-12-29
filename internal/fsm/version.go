@@ -7,14 +7,19 @@ import pb "github.com/suka712/retsu/api/retsuv1"
 // upgrade nothing is logged that an older member would not understand.
 //
 //	0  before nodes told each other their version
-//	1  set_version; the leader writes the time that a majority agrees on
+//	1  set_version, QueueConfig.max_jobs; the leader writes the time that a
+//	   majority agrees on
 const Version = 1
 
 // Needs returns the cluster version that op needs.
 func Needs(op *pb.Op) uint32 {
-	switch op.Op.(type) {
+	switch o := op.Op.(type) {
 	case *pb.Op_SetVersion:
 		return 1
+	case *pb.Op_PutQueue:
+		if o.PutQueue.Config.GetMaxJobs() > 0 {
+			return 1
+		}
 	}
 	return 0
 }

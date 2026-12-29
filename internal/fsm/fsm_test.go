@@ -180,6 +180,52 @@ func TestMaxInFlightAndPause(t *testing.T) {
 	}
 }
 
+func TestFullQueue(t *testing.T) {
+	h := newH(t)
+	h.config(&pb.QueueConfig{MaxJobs: 3})
+	try := func(jobs ...*pb.NewJob) error {
+		return h.do(&pb.Op{Op: &pb.Op_Enqueue{Enqueue: &pb.EnqueueRequest{Jobs: jobs}}}).Err
+	}
+	job, key := &pb.NewJob{Queue: "q"}, &pb.NewJob{Queue: "q", UniqueKey: "k"}
+	later := &pb.NewJob{Queue: "q", DelayMs: 1000}
+	if err := try(job, later, key, key); err != nil {
+		t.Fatal("a duplicate was counted: ", err)
+	}
+	full := FullError{Queue: "q", Limit: 3}
+	if err := try(job); err != full {
+		t.Fatalf("got %v", err)
+	}
+	if err := try(key); err != nil {
+		t.Fatal("refused a duplicate: ", err)
+	}
+	if err := try(&pb.NewJob{Queue: "other"}, job); err != full || len(h.f.queues) != 1 {
+		t.Fatalf("part of a refused batch was added: %v", err)
+	}
+	held := h.lease(1)[0]
+	if err := try(job); err != full {
+		t.Fatal("a running job was not counted")
+	}
+	h.settle(held, pb.Settlement_ACTION_KILL, 0)
+	if err := try(job); err != nil {
+		t.Fatal("a dead job was counted: ", err)
+	}
+
+	// Refusals are not remembered: the same request may succeed later.
+	req := &pb.Op{Op: &pb.Op_Enqueue{Enqueue: &pb.EnqueueRequest{Session: &pb.Session{ClientId: 7, Seq: 1}, Jobs: []*pb.NewJob{job}}}}
+	if r := h.do(req); r.Err != full {
+		t.Fatalf("got %v", r)
+	}
+	h.do(&pb.Op{Op: &pb.Op_PutSchedule{PutSchedule: &pb.Schedule{Name: "s", NextMs: 10, Job: job}}})
+	h.do(&pb.Op{Op: &pb.Op_Fire{Fire: &pb.FireSchedule{Name: "s", AtMs: 10, NextMs: 20}}})
+	if s := h.f.Schedules()[0]; s.SkippedTotal != 1 || s.FiredTotal != 0 || s.NextMs != 20 {
+		t.Fatalf("schedule for a full queue: %v", s)
+	}
+	h.settle(h.lease(1)[0], pb.Settlement_ACTION_ACK, 0)
+	if r := h.do(req); r.Err != nil {
+		t.Fatalf("still refused: %v", r)
+	}
+}
+
 func TestDelay(t *testing.T) {
 	h := newH(t)
 	h.enqueue(&pb.NewJob{Queue: "q", DelayMs: 500}, &pb.NewJob{Queue: "q", RunAtMs: h.now + 700})
@@ -490,7 +536,7 @@ func randomOp(r *rand.Rand, now int64, held *[]*pb.LeasedJob) *pb.Op {
 		return &pb.Op{Op: &pb.Op_Cancel{Cancel: &pb.CancelJobRequest{Id: r.Uint64N(uint64(now/100) + 1)}}}
 	case x < 89:
 		return &pb.Op{Op: &pb.Op_PutQueue{PutQueue: &pb.PutQueueRequest{Name: queue, Config: &pb.QueueConfig{
-			MaxInFlight: r.Uint32N(6), Paused: r.IntN(8) == 0, MaxAttempts: 1 + r.Uint32N(4), DeadRetentionMs: 1 + r.Int64N(60000)}}}}
+			MaxInFlight: r.Uint32N(6), MaxJobs: r.Uint64N(3) * 20, Paused: r.IntN(8) == 0, MaxAttempts: 1 + r.Uint32N(4), DeadRetentionMs: 1 + r.Int64N(60000)}}}}
 	case x < 90:
 		return &pb.Op{Op: &pb.Op_RequeueDead{RequeueDead: &pb.DeadRequest{Queue: queue}}}
 	case x < 91:

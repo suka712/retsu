@@ -6,7 +6,7 @@ Redis, no Postgres, one binary.
 
 - **At-least-once delivery** with leases, automatic renewal and fencing tokens
 - **Retries** with exponential backoff and jitter, then a **dead-letter queue**
-- **Priorities**, delayed jobs, per-queue concurrency limits, pausing
+- **Priorities**, delayed jobs, per-queue concurrency and size limits, pausing
 - **Cron schedules** with time zones, fired once per tick across the cluster
 - **Safe client retries**: an enqueue retried through a failover is applied once
 - Go SDK, CLI, Prometheus metrics
@@ -53,6 +53,10 @@ w := &retsu.Worker{Client: c, Queue: "nightly", Handler: retsu.Kinds(map[string]
 })}
 w.Run(ctx) // until ctx ends, then finishes or hands back what is in progress
 ```
+
+A queue can be given a limit with `MaxJobs`. Past it `Enqueue` fails at once with
+`retsu.ErrQueueFull`, so the producer can wait, slow down or drop the work, and a
+schedule skips its turn.
 
 **Handlers must be idempotent.** A job runs again if its worker dies or stalls
 past its lease, or if its acknowledgement cannot be delivered in time. The

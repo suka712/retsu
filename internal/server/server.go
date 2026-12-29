@@ -90,12 +90,19 @@ func toStatus(err error) error {
 	var (
 		nl *node.NotLeaderError
 		ve *node.VersionError
+		fe fsm.FullError
 	)
 	switch {
 	case err == nil:
 		return nil
 	case errors.As(err, &ve):
 		return status.Error(codes.Unimplemented, err.Error())
+	case errors.As(err, &fe):
+		st := status.New(codes.ResourceExhausted, err.Error())
+		if d, derr := st.WithDetails(&pb.Full{}); derr == nil {
+			st = d
+		}
+		return st.Err()
 	case errors.As(err, &nl):
 		st := status.New(codes.FailedPrecondition, err.Error())
 		if d, derr := st.WithDetails(&pb.NotLeader{LeaderApiAddr: nl.LeaderAPIAddr}); derr == nil {
