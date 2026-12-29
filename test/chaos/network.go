@@ -4,6 +4,7 @@ package chaos
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"net"
 	"strings"
@@ -23,6 +24,7 @@ type network struct {
 	mu    sync.Mutex
 	cut   map[link]bool
 	rate  map[string]int    // bytes a second that a node can receive on a connection
+	delay time.Duration     // one way, on every link; set before starting nodes
 	addrs map[string]string // address to node id
 	conns map[*conn]struct{}
 }
@@ -118,13 +120,37 @@ type conn struct {
 	n          *network
 	self, peer string
 	lossy      atomic.Bool
+
+	sending sync.Mutex
+	late    chan packet // nil without a delay
+	closed  bool
 }
 
 func (n *network) wrap(c *conn) *conn {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.conns[c] = struct{}{}
+	if n.delay > 0 {
+		c.late = make(chan packet, 4096)
+		go c.deliver(n.delay)
+	}
 	return c
+}
+
+type packet struct {
+	data []byte
+	sent time.Time
+}
+
+// deliver passes on what was written once it has been on its way for long enough.
+// As on a real network, many writes can be on their way at once.
+func (c *conn) deliver(delay time.Duration) {
+	for p := range c.late {
+		time.Sleep(time.Until(p.sent.Add(delay)))
+		if _, err := c.Conn.Write(p.data); err != nil {
+			c.Conn.Close()
+		}
+	}
 }
 
 func (c *conn) Read(p []byte) (int, error) { return c.r.Read(p) }
@@ -140,10 +166,27 @@ func (c *conn) Write(p []byte) (int, error) {
 	if rate > 0 {
 		time.Sleep(time.Duration(len(p)) * time.Second / time.Duration(rate))
 	}
-	return c.Conn.Write(p)
+	if c.late == nil {
+		return c.Conn.Write(p)
+	}
+	c.sending.Lock()
+	defer c.sending.Unlock()
+	if c.closed {
+		return 0, net.ErrClosed
+	}
+	c.late <- packet{bytes.Clone(p), time.Now()}
+	return len(p), nil
 }
 
 func (c *conn) Close() error {
+	if c.late != nil {
+		c.sending.Lock()
+		if !c.closed {
+			c.closed = true
+			close(c.late)
+		}
+		c.sending.Unlock()
+	}
 	c.n.mu.Lock()
 	delete(c.n.conns, c)
 	c.n.mu.Unlock()

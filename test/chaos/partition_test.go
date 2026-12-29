@@ -28,15 +28,19 @@ type member struct {
 
 // cluster runs nodes in this process, joined by a breakable network.
 type cluster struct {
-	t       *testing.T
+	t       testing.TB
 	net     *network
 	members []*member
 }
 
 // startCluster starts nodes n1, n2 and so on. tune, if set, adjusts the
 // configuration of each before it starts.
-func startCluster(t *testing.T, size int, tune func(i int, cfg *node.Config)) *cluster {
-	c := &cluster{t: t, net: newNetwork()}
+func startCluster(t testing.TB, size int, tune func(i int, cfg *node.Config)) *cluster {
+	return startClusterOn(t, newNetwork(), size, tune)
+}
+
+func startClusterOn(t testing.TB, wire *network, size int, tune func(i int, cfg *node.Config)) *cluster {
+	c := &cluster{t: t, net: wire}
 	logger := slog.New(slog.DiscardHandler)
 	if *chaosLog != "" {
 		f, err := os.Create(*chaosLog)
