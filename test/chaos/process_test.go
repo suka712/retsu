@@ -18,6 +18,7 @@ import (
 
 type proc struct {
 	id, http string
+	bin      string
 	args     []string
 	cmd      *exec.Cmd
 }
@@ -26,18 +27,30 @@ type proc struct {
 // talk to each other over mutual TLS.
 type processes struct {
 	t     *testing.T
-	bin   string
 	log   *os.File
 	procs []*proc
 	addrs []string
 }
 
 func startProcesses(t *testing.T, size int, flags ...string) *processes {
-	dir := t.TempDir()
-	p := &processes{t: t, bin: filepath.Join(dir, "retsu")}
-	if out, err := exec.Command("go", "build", "-o", p.bin, "../../cmd/retsu").CombinedOutput(); err != nil {
+	return startBinary(t, build(t, "../.."), size, flags...)
+}
+
+// build compiles the server from the repository at dir.
+func build(t *testing.T, dir string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "retsu")
+	cmd := exec.Command("go", "build", "-o", bin, "./cmd/retsu")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
+	return bin
+}
+
+func startBinary(t *testing.T, bin string, size int, flags ...string) *processes {
+	dir := t.TempDir()
+	p := &processes{t: t}
 	var err error
 	if p.log, err = os.Create(filepath.Join(dir, "log")); err != nil {
 		t.Fatal(err)
@@ -57,7 +70,7 @@ func startProcesses(t *testing.T, size int, flags ...string) *processes {
 	for i := range size {
 		issue = append(issue, fmt.Sprintf("n%d=127.0.0.1", i+1))
 	}
-	if out, err := exec.Command(p.bin, issue...).CombinedOutput(); err != nil {
+	if out, err := exec.Command(bin, issue...).CombinedOutput(); err != nil {
 		t.Fatalf("certs: %v\n%s", err, out)
 	}
 	var peers []string
@@ -65,7 +78,7 @@ func startProcesses(t *testing.T, size int, flags ...string) *processes {
 		id, raft, api, web := fmt.Sprint("n", i+1), port(), port(), port()
 		peers = append(peers, "-peer", id+"="+raft+"/"+api)
 		p.addrs = append(p.addrs, api)
-		p.procs = append(p.procs, &proc{id: id, http: web, args: append([]string{
+		p.procs = append(p.procs, &proc{id: id, http: web, bin: bin, args: append([]string{
 			"server", "-id", id, "-data", filepath.Join(dir, id), "-raft", raft, "-api", api, "-http", web,
 			"-raft-ca", filepath.Join(certs, "ca.crt"), "-raft-cert", filepath.Join(certs, id+".crt"), "-raft-key", filepath.Join(certs, id+".key"),
 		}, flags...)})
@@ -91,7 +104,7 @@ func startProcesses(t *testing.T, size int, flags ...string) *processes {
 }
 
 func (p *processes) start(x *proc) {
-	x.cmd = exec.Command(p.bin, x.args...)
+	x.cmd = exec.Command(x.bin, x.args...)
 	x.cmd.Stdout, x.cmd.Stderr = p.log, p.log
 	if err := x.cmd.Start(); err != nil {
 		p.t.Fatal(err)
@@ -132,6 +145,28 @@ func (p *processes) leader() *proc {
 	}
 	p.t.Fatal("no leader")
 	return nil
+}
+
+// checkTotals waits for every node to report the same replicated totals.
+func (p *processes) checkTotals() {
+	p.t.Helper()
+	totals := func(x *proc) string {
+		var out []string
+		for _, line := range x.metrics() {
+			if strings.HasPrefix(line, "retsu_queue_") {
+				out = append(out, line)
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	for range 100 {
+		a := totals(p.procs[0])
+		if a != "" && !slices.ContainsFunc(p.procs[1:], func(x *proc) bool { return totals(x) != a }) {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	p.t.Error("nodes disagree about queue totals")
 }
 
 func TestProcessFaults(t *testing.T) {
@@ -181,25 +216,5 @@ func TestProcessFaults(t *testing.T) {
 	})
 	w.finish()
 
-	// Replicated totals must agree on every node.
-	totals := func(x *proc) string {
-		var out []string
-		for _, line := range x.metrics() {
-			if strings.HasPrefix(line, "retsu_queue_") {
-				out = append(out, line)
-			}
-		}
-		return strings.Join(out, "\n")
-	}
-	agree := false
-	for range 100 {
-		a := totals(p.procs[0])
-		if agree = a != "" && a == totals(p.procs[1]) && a == totals(p.procs[2]); agree {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if !agree {
-		t.Error("nodes disagree about queue totals")
-	}
+	p.checkTotals()
 }

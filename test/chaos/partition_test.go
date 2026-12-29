@@ -33,7 +33,9 @@ type cluster struct {
 	members []*member
 }
 
-func startCluster(t *testing.T, size int) *cluster {
+// startCluster starts nodes n1, n2 and so on. tune, if set, adjusts the
+// configuration of each before it starts.
+func startCluster(t *testing.T, size int, tune func(i int, cfg *node.Config)) *cluster {
 	c := &cluster{t: t, net: newNetwork()}
 	logger := slog.New(slog.DiscardHandler)
 	if *chaosLog != "" {
@@ -65,6 +67,9 @@ func startCluster(t *testing.T, size int) *cluster {
 			Peers: peers, ElectionTimeout: 300 * time.Millisecond, Logger: logger,
 			SegmentSize: 4 << 20, // small: exercises rotation, and spares a RAM-backed /tmp
 		}}
+		if tune != nil {
+			tune(i, &m.cfg)
+		}
 		c.members = append(c.members, m)
 		c.start(m, streams[i], listeners[i])
 	}
@@ -76,6 +81,28 @@ func startCluster(t *testing.T, size int) *cluster {
 		}
 	})
 	return c
+}
+
+// join starts a node that is waiting to be added to the cluster.
+func (c *cluster) join(id string, tune func(*node.Config)) *member {
+	c.t.Helper()
+	s, err := c.net.listen(id, "127.0.0.1:0")
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	m := &member{cfg: c.members[0].cfg}
+	m.cfg.ID, m.cfg.DataDir, m.cfg.Peers = id, c.t.TempDir(), nil
+	m.cfg.RaftAddr, m.cfg.APIAddr = s.Addr().String(), l.Addr().String()
+	if tune != nil {
+		tune(&m.cfg)
+	}
+	c.members = append(c.members, m)
+	c.start(m, s, l)
+	return m
 }
 
 func (c *cluster) start(m *member, s *streamLayer, l net.Listener) {
@@ -166,7 +193,7 @@ func (c *cluster) checkConverged() {
 
 func TestPartitions(t *testing.T) {
 	t.Parallel()
-	c := startCluster(t, 5)
+	c := startCluster(t, 5, nil)
 	c.leader()
 	w := startWorkload(t, c.addrs())
 	hold := func(r *rand.Rand) { time.Sleep(500*time.Millisecond + time.Duration(r.IntN(1500))*time.Millisecond) }
