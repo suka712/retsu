@@ -211,8 +211,13 @@ part of what was not: some writes, some sectors of others, some new or renamed f
 One, two or all nodes lose power under load, and the log by itself 200 times in each
 run, at any point of any operation.
 
-Testing found five problems in dependencies, all now worked around:
+Testing found six problems in dependencies, all now worked around:
 
+- hashicorp/raft 1.8.0 handles heartbeats beside its main thread, and one from a new
+  leader changes the term there. An old leader that was about to write then wrote in the
+  new term. Its entries passed for the new leader's, and from then on its state differed
+  from that of the others. Raft now gets every heartbeat that could change something on
+  its main thread.
 - hashicorp/raft 1.8.0 can deadlock in its replication pipeline, which hung
   shutdown and could stop replication to a follower. Retsu wraps the pipeline so that
   it closes when the deadlock would begin.

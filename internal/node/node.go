@@ -239,7 +239,8 @@ func Open(cfg Config) (n *Node, err error) {
 	trans := raft.NewNetworkTransportWithConfig(tc)
 	n.trans = trans
 	n.answers = newAnswers()
-	undo = append(undo, func() { trans.Close() })
+	beats := newHeartbeats(readTransport{safeTransport{trans}, n.answers})
+	undo = append(undo, func() { beats.Close() })
 
 	leadership := make(chan bool, 16)
 	rc := raft.DefaultConfig()
@@ -271,12 +272,14 @@ func Open(cfg Config) (n *Node, err error) {
 			}
 		}
 	}
-	if n.raft, err = raft.NewRaft(rc, n.fsm, store, store, snaps, readTransport{safeTransport{n.trans}, n.answers}); err != nil {
+	if n.raft, err = raft.NewRaft(rc, n.fsm, store, store, snaps, beats); err != nil {
 		if damaged := snaps.damaged(); damaged != nil {
 			return nil, damaged
 		}
 		return nil, err
 	}
+
+	beats.answer(n.raft, cfg.ID)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	n.stop = cancel
