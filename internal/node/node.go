@@ -30,6 +30,8 @@ const (
 	snapshotLogBytes = 64 << 20
 	trailingLogs     = 2048
 	maxAppendEntries = 32
+	// maxAppendsInFlight is how many messages a follower may have yet to answer.
+	maxAppendsInFlight = 64
 )
 
 // Peer is a member of the initial cluster.
@@ -166,11 +168,9 @@ func Open(cfg Config) (n *Node, err error) {
 
 	tc := &raft.NetworkTransportConfig{
 		MaxPool: 3, Timeout: 10 * time.Second, Logger: hlog,
-		// 1 turns pipelining off. In raft v1.8.0 a pipeline deadlocks if its
-		// decoder quits, on a rejected append or a newer term, while a send
-		// waits to hand over: replication to that peer stops for good and
-		// shutdown hangs. test/chaos found this.
-		MaxRPCsInFlight: 1,
+		// Followers get entries without waiting for the reply to the last ones.
+		// Safe only behind safeTransport.
+		MaxRPCsInFlight: maxAppendsInFlight,
 	}
 	stream := cfg.Stream
 	if stream == nil {
@@ -226,7 +226,7 @@ func Open(cfg Config) (n *Node, err error) {
 			}
 		}
 	}
-	if n.raft, err = raft.NewRaft(rc, n.fsm, store, store, snaps, n.trans); err != nil {
+	if n.raft, err = raft.NewRaft(rc, n.fsm, store, store, snaps, safeTransport{n.trans}); err != nil {
 		return nil, err
 	}
 

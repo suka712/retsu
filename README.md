@@ -141,8 +141,8 @@ reporting the same totals.
 Soaking found two problems in dependencies, both now worked around:
 
 - hashicorp/raft 1.8.0 can deadlock in its replication pipeline, which hung
-  shutdown and could stop replication to a follower. Retsu turns pipelining off,
-  at no measurable cost.
+  shutdown and could stop replication to a follower. Retsu wraps the pipeline so that
+  it closes when the deadlock would begin.
 - After one failed write, such as on a full disk, raft-wal cannot be used again
   until it is reopened. A node now exits as soon as it cannot write its log.
 
