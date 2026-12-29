@@ -7,6 +7,7 @@ import (
 	"time"
 	_ "time/tzdata" // schedules must not depend on the host's zone files
 
+	"github.com/hashicorp/raft"
 	"github.com/robfig/cron/v3"
 	pb "github.com/suka712/retsu/api/retsuv1"
 	"github.com/suka712/retsu/internal/fsm"
@@ -19,7 +20,7 @@ const timerResolution = 10 * time.Millisecond
 func (n *Node) lead(ctx context.Context) {
 	// Catch up with everything earlier leaders committed before acting on it.
 	term := n.raft.CurrentTerm()
-	if err := n.raft.Barrier(30 * time.Second).Error(); err != nil {
+	if err := waitFor(ctx, n.raft.Barrier(30*time.Second)); err != nil {
 		n.log.Debug("barrier", "err", err)
 		return
 	}
@@ -49,6 +50,20 @@ func (n *Node) lead(ctx context.Context) {
 				break
 			}
 		}
+	}
+}
+
+// waitFor waits for f or for ctx to end. If Raft shuts down at the wrong moment, it
+// forgets about a barrier that is on its way through the state machine, and f by
+// itself would wait forever.
+func waitFor(ctx context.Context, f raft.Future) error {
+	done := make(chan error, 1)
+	go func() { done <- f.Error() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

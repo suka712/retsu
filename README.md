@@ -188,13 +188,15 @@ cluster over SSH. Its last run, 90 seconds against three machines on two network
 made 17 faults: 30,610 jobs accepted, none lost, none duplicated, and all replicas
 reporting the same totals.
 
-Soaking found two problems in dependencies, both now worked around:
+Testing found three problems in dependencies, all now worked around:
 
 - hashicorp/raft 1.8.0 can deadlock in its replication pipeline, which hung
   shutdown and could stop replication to a follower. Retsu wraps the pipeline so that
   it closes when the deadlock would begin.
 - After one failed write, such as on a full disk, raft-wal cannot be used again
   until it is reopened. A node now exits as soon as it cannot write its log.
+- hashicorp/raft never answers a barrier if it is shut down while the state machine
+  has yet to get to it, so a node stopped just as it began to lead would hang.
 
 To check the checker, three bugs were planted: replaying retried requests,
 acknowledging before commit, and reading the local clock in the state machine. It

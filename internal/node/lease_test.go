@@ -11,7 +11,7 @@ import (
 )
 
 // openOne starts a cluster of one and waits until it leads.
-func openOne(t *testing.T) *Node {
+func openOne(t *testing.T, set ...func(*Config)) *Node {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -19,10 +19,14 @@ func openOne(t *testing.T) *Node {
 	}
 	addr := l.Addr().String()
 	l.Close()
-	n, err := Open(Config{
+	cfg := Config{
 		ID: "n1", DataDir: t.TempDir(), RaftAddr: addr, SegmentSize: 1 << 20,
 		Peers: []Peer{{ID: "n1", RaftAddr: addr}}, ElectionTimeout: 100 * time.Millisecond,
-	})
+	}
+	for _, f := range set {
+		f(&cfg)
+	}
+	n, err := Open(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,5 +159,34 @@ func TestRateLimitWakesConsumers(t *testing.T) {
 	// The first goes at once and the second may be 20 ms early.
 	if took := time.Since(start); took < 420*time.Millisecond || took > 2*time.Second {
 		t.Errorf("%d jobs took %v, want about 450ms", jobs, took)
+	}
+}
+
+// TestStopWhileBecomingLeader stops nodes at about the time that they catch up with
+// the log. Raft may then never answer, which must not keep them from stopping.
+func TestStopWhileBecomingLeader(t *testing.T) {
+	t.Parallel()
+	for i := range 40 {
+		t.Run("", func(t *testing.T) {
+			t.Parallel()
+			n := openOne(t)
+			cfg := n.cfg
+			n.Kill()
+			n, err := Open(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for !n.IsLeader() {
+				time.Sleep(100 * time.Microsecond)
+			}
+			time.Sleep(time.Duration(i) * 100 * time.Microsecond)
+			stopped := make(chan struct{})
+			go func() { n.Kill(); close(stopped) }()
+			select {
+			case <-stopped:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the node does not stop")
+			}
+		})
 	}
 }
