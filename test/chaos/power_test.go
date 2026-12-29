@@ -28,6 +28,7 @@ func TestPowerLoss(t *testing.T) {
 		t.Cleanup(func() { d.Unmount() })
 		disks[id] = d
 	}, "-election-timeout", "300ms", "-max-memory", "4M", "-snapshot-every", "64K")
+	p.mayStop = true
 	p.leader()
 	for _, x := range p.procs {
 		waitFor(t, x.id+" to run the newest version", func() bool { return x.runsVersion(fsm.Version) })

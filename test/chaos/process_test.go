@@ -37,6 +37,8 @@ type processes struct {
 	log   *os.File
 	procs []*proc
 	addrs []string
+
+	mayStop bool // because its disk fails
 }
 
 func startProcesses(t *testing.T, size int, flags ...string) *processes {
@@ -124,6 +126,9 @@ func (p *processes) kill(x *proc) {
 	if x.cmd != nil {
 		x.cmd.Process.Kill()
 		x.cmd.Wait()
+		if s := x.cmd.ProcessState; s.Exited() && !p.mayStop {
+			p.t.Errorf("%s stopped by itself: %v", x.id, s)
+		}
 		x.cmd = nil
 	}
 }
@@ -174,6 +179,17 @@ func (p *processes) checkTotals() {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+	all := map[string][]string{}
+	for _, x := range p.procs {
+		for line := range strings.Lines(totals(x) + "\n") {
+			all[strings.TrimSpace(line)] = append(all[strings.TrimSpace(line)], x.id)
+		}
+	}
+	for line, ids := range all {
+		if len(ids) < len(p.procs) {
+			p.t.Errorf("only %v report %q", ids, line)
+		}
 	}
 	p.t.Error("nodes disagree about queue totals")
 }
