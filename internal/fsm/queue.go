@@ -80,11 +80,14 @@ func (q *queue) unfinished() uint64 {
 }
 
 // available is how many jobs could be leased right now.
-func (q *queue) available() int {
+func (q *queue) available() int { return q.leasable(0) }
+
+// leasable is how many jobs could be leased if there were more of them.
+func (q *queue) leasable(more int) int {
 	if q.cfg.Paused {
 		return 0
 	}
-	n := q.counts[pb.JobState_JOB_STATE_READY]
+	n := q.counts[pb.JobState_JOB_STATE_READY] + uint64(more)
 	if limit := uint64(q.cfg.MaxInFlight); limit > 0 {
 		leased := q.counts[pb.JobState_JOB_STATE_LEASED]
 		if leased >= limit {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	pb "github.com/suka712/retsu/api/retsuv1"
+	"github.com/suka712/retsu/internal/fsm"
 )
 
 // waiters holds long-polling consumers in arrival order, per queue.
@@ -16,49 +17,55 @@ type waiters struct {
 }
 
 type waiter struct {
-	want  int
+	req   *pb.LeaseRequest
 	ready chan struct{}
 	elem  *list.Element // nil once woken or removed
+	// lease is set before ready closes if a lease is already in the log.
+	lease *proposal
 }
 
 func newWaiters() *waiters { return &waiters{queues: map[string]*list.List{}} }
 
-func (w *waiters) add(queue string, want int) *waiter {
+func (w *waiters) add(r *pb.LeaseRequest) *waiter {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	l := w.queues[queue]
+	l := w.queues[r.Queue]
 	if l == nil {
 		l = list.New()
-		w.queues[queue] = l
+		w.queues[r.Queue] = l
 	}
-	x := &waiter{want: want, ready: make(chan struct{})}
+	x := &waiter{req: r, ready: make(chan struct{})}
 	x.elem = l.PushBack(x)
 	return x
 }
 
 // remove reports whether x was still waiting. If not, it was woken for jobs
-// that someone else should now be told about.
-func (w *waiters) remove(queue string, x *waiter) bool {
+// that it must now lease, or that someone else should be told about.
+func (w *waiters) remove(x *waiter) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if x.elem == nil {
 		return false
 	}
-	w.take(queue, x)
+	w.take(x)
 	return true
 }
 
-func (w *waiters) take(queue string, x *waiter) {
-	l := w.queues[queue]
+func (w *waiters) take(x *waiter) {
+	l := w.queues[x.req.Queue]
 	l.Remove(x.elem)
 	x.elem = nil
 	if l.Len() == 0 {
-		delete(w.queues, queue)
+		delete(w.queues, x.req.Queue)
 	}
 }
 
 // wake rouses just enough consumers to take n jobs, longest-waiting first.
 func (w *waiters) wake(queue string, n int) {
+	w.rouse(queue, n, func(*waiter) {})
+}
+
+func (w *waiters) rouse(queue string, n int, tell func(*waiter)) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for n > 0 {
@@ -67,10 +74,45 @@ func (w *waiters) wake(queue string, n int) {
 			return
 		}
 		x := l.Front().Value.(*waiter)
-		w.take(queue, x)
+		w.take(x)
+		tell(x)
 		close(x.ready)
-		n -= x.want
+		n -= int(x.req.MaxJobs)
 	}
+}
+
+func (w *waiters) empty() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.queues) == 0
+}
+
+// ride returns leases for consumers that are waiting for what this batch adds. In
+// the same log entry as the jobs, they save the second trip through the log that a
+// consumer would make once woken. One that turns out to get nothing, because its
+// job was a duplicate say, goes back to waiting.
+func (n *Node) ride(batch []*proposal, now int64) []*proposal {
+	if n.waiters.empty() {
+		return nil
+	}
+	adds := map[string]int{}
+	for _, p := range batch {
+		if o, ok := p.op.Op.(*pb.Op_Enqueue); ok {
+			for _, j := range o.Enqueue.Jobs {
+				if j.DelayMs <= 0 && j.RunAtMs <= now {
+					adds[j.Queue]++
+				}
+			}
+		}
+	}
+	var leases []*proposal
+	for queue, added := range adds {
+		n.waiters.rouse(queue, n.fsm.Leasable(queue, added), func(x *waiter) {
+			x.lease = &proposal{op: &pb.Op{Op: &pb.Op_Lease{Lease: x.req}}, done: make(chan fsm.Result, 1)}
+			leases = append(leases, x.lease)
+		})
+	}
+	return leases
 }
 
 func (w *waiters) wakeAll() {
@@ -103,23 +145,33 @@ func (n *Node) Lease(ctx context.Context, r *pb.LeaseRequest) (*pb.LeaseResponse
 		if r.WaitMs <= 0 {
 			return &pb.LeaseResponse{}, nil
 		}
-		w := n.waiters.add(r.Queue, int(r.MaxJobs))
+		w := n.waiters.add(r)
 		// A job may have arrived, or leadership left, before we were listed.
-		if n.fsm.Available(r.Queue) > 0 || !n.IsLeader() {
-			n.waiters.remove(r.Queue, w)
+		if (n.fsm.Available(r.Queue) > 0 || !n.IsLeader()) && n.waiters.remove(w) {
 			continue
 		}
+		waiting := true
 		select {
 		case <-w.ready:
-			continue
 		case <-timeout.C:
+			waiting = false
 		case <-ctx.Done():
+			waiting = false
 		}
-		if !n.waiters.remove(r.Queue, w) {
+		if !waiting && n.waiters.remove(w) {
+			return &pb.LeaseResponse{}, ctx.Err()
+		}
+		if w.lease != nil {
+			res, err := n.awaitLease(ctx, w.lease)
+			if err != nil || len(res.Jobs) > 0 {
+				return res, err
+			}
+		}
+		if !waiting {
 			// We were woken as we gave up; pass it on.
 			n.waiters.wake(r.Queue, n.fsm.Available(r.Queue))
+			return &pb.LeaseResponse{}, ctx.Err()
 		}
-		return &pb.LeaseResponse{}, ctx.Err()
 	}
 }
 
@@ -128,6 +180,10 @@ func (n *Node) tryLease(ctx context.Context, r *pb.LeaseRequest) (*pb.LeaseRespo
 	if err != nil {
 		return nil, err
 	}
+	return n.awaitLease(ctx, p)
+}
+
+func (n *Node) awaitLease(ctx context.Context, p *proposal) (*pb.LeaseResponse, error) {
 	select {
 	case res := <-p.done:
 		if res.Err != nil {

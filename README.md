@@ -95,6 +95,10 @@ cluster of one has only its own clock to go by.
 a thousand. While enough entries are in flight, arriving operations collect into the
 next one, so batches grow with load and an idle cluster adds no delay.
 
+**A lease rides with the job.** When a worker is already waiting on a queue, its lease
+goes into the same log entry as the enqueue. The job then reaches it after one trip
+through Raft instead of two: 14 ms rather than 27 between nodes 10 ms apart.
+
 **How many are in flight depends on the network.** Each entry keeps the disk busy for a
 moment and then mostly waits, so the leader allows as many as the time to commit one is
 longer than the time to store it, and measures both as it goes. That comes to two on

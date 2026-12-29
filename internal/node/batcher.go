@@ -109,7 +109,9 @@ func (b *batcher) done() {
 }
 
 func (b *batcher) submit(ctx context.Context, batch []*proposal) {
-	cmd := &pb.Command{NowMs: b.n.clock.stamp(ctx), Ops: make([]*pb.Op, len(batch))}
+	now := b.n.clock.stamp(ctx)
+	batch = append(batch, b.n.ride(batch, now)...)
+	cmd := &pb.Command{NowMs: now, Ops: make([]*pb.Op, len(batch))}
 	for i, p := range batch {
 		cmd.Ops[i] = p.op
 		cmd.Version = max(cmd.Version, p.needs)

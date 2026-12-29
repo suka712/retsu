@@ -46,6 +46,16 @@ func (f *FSM) Available(name string) int {
 	return 0
 }
 
+// Leasable is how many jobs in the queue could be leased once this many are added.
+func (f *FSM) Leasable(name string, added int) int {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if q := f.queues[name]; q != nil {
+		return q.leasable(added)
+	}
+	return added
+}
+
 func (f *FSM) Queues() []*pb.QueueInfo {
 	f.mu.RLock()
 	defer f.mu.RUnlock()

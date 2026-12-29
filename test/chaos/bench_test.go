@@ -67,3 +67,41 @@ func BenchmarkRoundTrip(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkDelivery times a job from being enqueued to reaching a worker that was
+// waiting for it, with nodes 10 ms apart. Run it as BenchmarkRoundTrip.
+func BenchmarkDelivery(b *testing.B) {
+	wire := newNetwork()
+	wire.delay = 5 * time.Millisecond
+	c := startClusterOn(b, wire, 3, func(_ int, cfg *node.Config) {
+		cfg.ElectionTimeout, cfg.SegmentSize = time.Second, 64<<20
+	})
+	cl, err := retsu.Dial([]string{c.leader().cfg.APIAddr})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer cl.Close()
+	ctx, stop := context.WithCancel(context.Background())
+	var worker sync.WaitGroup
+	got := make(chan time.Time, 1)
+	w := &retsu.Worker{Client: cl, Queue: "q", Handler: func(context.Context, *retsu.Task) error {
+		got <- time.Now()
+		return nil
+	}}
+	worker.Go(func() { w.Run(ctx) })
+	defer worker.Wait()
+	defer stop()
+	var took []time.Duration
+	for b.Loop() {
+		start := time.Now()
+		if _, err := cl.Enqueue(ctx, retsu.Job{Queue: "q", Payload: make([]byte, 128)}); err != nil {
+			b.Fatal(err)
+		}
+		took = append(took, (<-got).Sub(start))
+		time.Sleep(30 * time.Millisecond) // let the worker settle and wait again
+	}
+	slices.Sort(took)
+	b.ReportMetric(0, "ns/op")
+	b.ReportMetric(float64(took[len(took)/2].Microseconds())/1000, "p50-ms")
+	b.ReportMetric(float64(took[len(took)*99/100].Microseconds())/1000, "p99-ms")
+}
