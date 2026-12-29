@@ -54,6 +54,11 @@ type Config struct {
 	// fails over faster but tolerates shorter stalls.
 	ElectionTimeout time.Duration
 
+	// MaxBytes is how much memory jobs may take up on this node, roughly. As
+	// every node holds every job, the cluster goes by the lowest of its members.
+	// 0 is unlimited.
+	MaxBytes int64
+
 	// SegmentSize is the size of each log file, allocated in full up front. 0
 	// is 64 MiB.
 	SegmentSize int
@@ -383,6 +388,8 @@ func (n *Node) AddNode(ctx context.Context, p *pb.Node) error {
 			return fmt.Errorf("the node at %s is %s, not %s", p.RaftAddr, h.Id, p.Id)
 		case h.Version < runs:
 			return fmt.Errorf("the cluster runs at version %d and %s supports only %d; upgrade it first", runs, p.Id, h.Version)
+		case h.MaxBytes > 0 && h.MaxBytes < n.fsm.Bytes():
+			return fmt.Errorf("%s allows jobs %d MiB of memory, but they already take up %d MiB", p.Id, h.MaxBytes>>20, n.fsm.Bytes()>>20)
 		}
 	}
 	if err := n.raft.AddVoter(raft.ServerID(p.Id), raft.ServerAddress(p.RaftAddr), 0, 10*time.Second).Error(); err != nil {

@@ -22,6 +22,8 @@ var (
 	descCommit  = prometheus.NewDesc("retsu_raft_commit_index", "Highest log index known to be committed.", nil, nil)
 	descApplied = prometheus.NewDesc("retsu_raft_applied_index", "Highest log index applied locally.", nil, nil)
 	descVersion = prometheus.NewDesc("retsu_cluster_version", "Version the cluster runs at.", nil, nil)
+	descBytes   = prometheus.NewDesc("retsu_jobs_bytes", "Memory that jobs take up, roughly.", nil, nil)
+	descLimit   = prometheus.NewDesc("retsu_jobs_limit_bytes", "Memory that jobs may take up before enqueues are refused.", nil, nil)
 	descClock   = prometheus.NewDesc("retsu_clock_offset_seconds", "How far this machine's clock is ahead of the time a majority of nodes agree on.", nil, nil)
 	descFires   = prometheus.NewDesc("retsu_schedule_fires_total", "Schedule fires, by outcome.", []string{"schedule", "outcome"}, nil)
 	descNext    = prometheus.NewDesc("retsu_schedule_next_timestamp_seconds", "When the schedule next fires.", []string{"schedule"}, nil)
@@ -89,6 +91,7 @@ func (m *metrics) Collect(ch chan<- prometheus.Metric) {
 		gauge(descNext, float64(s.NextMs)/1000, s.Name)
 	}
 	gauge(descVersion, float64(m.node.fsm.Version()))
+	gauge(descBytes, float64(m.node.fsm.Bytes()))
 	r := m.node.raft
 	if r == nil { // registered before Raft starts
 		return
@@ -98,6 +101,9 @@ func (m *metrics) Collect(ch chan<- prometheus.Metric) {
 		leader = 1
 	}
 	gauge(descLeader, leader)
+	if limit := m.node.maxBytes(); limit > 0 {
+		gauge(descLimit, float64(limit))
+	}
 	if t, ok := m.node.clock.agreed(); ok {
 		gauge(descClock, (m.node.clock.own() + m.node.clock.elapsed() - t).Seconds())
 	}

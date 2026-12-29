@@ -239,10 +239,18 @@ who can reach the Raft port can rewrite the queue. Switching an existing cluster
 over means stopping every node first, since the two modes cannot talk. The `-http`
 port has no authentication.
 
+**Memory.** `-max-memory` is how much jobs may take up on a node, by default a
+quarter of what the machine or its container has. As every node holds every job, the
+cluster goes by the smallest member. Past the limit enqueues fail with
+`retsu.ErrQueueFull` and schedules wait, while jobs already accepted go on being
+handled. The rest is headroom: at a limit of 200 MB, a node full of small jobs
+measured 516 MB.
+
 **Monitoring.** `-http` serves `/metrics`, `/healthz` and `/readyz`. Worth
 alerting on: `retsu_queue_jobs{state="dead"}`, growth in
 `retsu_queue_jobs{state="ready"}`, `sum(retsu_raft_leader) != 1`, and
-`abs(retsu_clock_offset_seconds) > 1`, a machine whose clock is wrong. Queue totals
+`abs(retsu_clock_offset_seconds) > 1`, a machine whose clock is wrong, and
+`retsu_jobs_bytes / retsu_jobs_limit_bytes`. Queue totals
 are replicated, so read them from one node rather than summing across nodes.
 
 ## Limits

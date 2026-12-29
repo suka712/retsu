@@ -91,13 +91,14 @@ func toStatus(err error) error {
 		nl *node.NotLeaderError
 		ve *node.VersionError
 		fe fsm.FullError
+		me *node.FullError
 	)
 	switch {
 	case err == nil:
 		return nil
 	case errors.As(err, &ve):
 		return status.Error(codes.Unimplemented, err.Error())
-	case errors.As(err, &fe):
+	case errors.As(err, &fe), errors.As(err, &me):
 		st := status.New(codes.ResourceExhausted, err.Error())
 		if d, derr := st.WithDetails(&pb.Full{}); derr == nil {
 			st = d

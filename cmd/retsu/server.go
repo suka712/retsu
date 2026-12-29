@@ -6,9 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +41,18 @@ func parsePeer(s string) (node.Peer, error) {
 	return node.Peer{ID: id, RaftAddr: raft, APIAddr: api}, nil
 }
 
+func parseBytes(s string) (int64, error) {
+	digits, shift := s, 0
+	if i := strings.IndexAny(strings.ToUpper(s), "KMGT"); i > 0 && i == len(s)-1 {
+		digits, shift = s[:i], 10*(1+strings.IndexByte("KMGT", strings.ToUpper(s)[i]))
+	}
+	n, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil || n < 0 || n > math.MaxInt64>>shift {
+		return 0, errors.New("want a number, optionally with K, M, G or T")
+	}
+	return n << shift, nil
+}
+
 func runServer(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	var peers peerList
 	cfg := node.Config{}
@@ -52,6 +66,12 @@ func runServer(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	fs.Var(&peers, "peer", "initial member as ID=RAFT_ADDR/API_ADDR; repeat for each, including this node")
 	join := fs.Bool("join", false, "start empty and wait to be added with 'retsu cluster -add'")
 	fs.DurationVar(&cfg.ElectionTimeout, "election-timeout", time.Second, "how long to wait for a silent leader before replacing it")
+	cfg.MaxBytes = node.DefaultMaxBytes()
+	fs.Func("max-memory", "memory that jobs may take up, such as 512M or 4G; 0 is unlimited (default a quarter of what is available, "+
+		fmt.Sprintf("%dM here", cfg.MaxBytes>>20)+")", func(s string) (err error) {
+		cfg.MaxBytes, err = parseBytes(s)
+		return err
+	})
 	cert := fs.String("tls-cert", "", "certificate file; with -tls-key, serves the API over TLS")
 	key := fs.String("tls-key", "", "private key file")
 	raftCA := fs.String("raft-ca", "", "CA file; with -raft-cert and -raft-key, nodes talk over mutual TLS (see 'retsu certs')")

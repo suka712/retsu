@@ -19,4 +19,6 @@ message HelloResponse {
   uint32 version = 2;
   // Its clock, in nanoseconds since the Unix epoch.
   int64 clock_ns = 3;
+  // How much memory it allows jobs to take up; 0 is unlimited.
+  int64 max_bytes = 4;
 }

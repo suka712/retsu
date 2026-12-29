@@ -209,7 +209,7 @@ func (s peerServer) Hello(context.Context, *pb.HelloRequest) (*pb.HelloResponse,
 }
 
 func (n *Node) hello() *pb.HelloResponse {
-	return &pb.HelloResponse{Id: n.cfg.ID, Version: n.fsm.MaxVersion, ClockNs: n.cfg.Now().UnixNano()}
+	return &pb.HelloResponse{Id: n.cfg.ID, Version: n.fsm.MaxVersion, ClockNs: n.cfg.Now().UnixNano(), MaxBytes: n.cfg.MaxBytes}
 }
 
 func (n *Node) members() []raft.Server {

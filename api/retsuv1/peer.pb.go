@@ -64,7 +64,9 @@ type HelloResponse struct {
 	// The newest cluster version this node can run.
 	Version uint32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
 	// Its clock, in nanoseconds since the Unix epoch.
-	ClockNs       int64 `protobuf:"varint,3,opt,name=clock_ns,json=clockNs,proto3" json:"clock_ns,omitempty"`
+	ClockNs int64 `protobuf:"varint,3,opt,name=clock_ns,json=clockNs,proto3" json:"clock_ns,omitempty"`
+	// How much memory it allows jobs to take up; 0 is unlimited.
+	MaxBytes      int64 `protobuf:"varint,4,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -120,16 +122,24 @@ func (x *HelloResponse) GetClockNs() int64 {
 	return 0
 }
 
+func (x *HelloResponse) GetMaxBytes() int64 {
+	if x != nil {
+		return x.MaxBytes
+	}
+	return 0
+}
+
 var File_retsu_v1_peer_proto protoreflect.FileDescriptor
 
 const file_retsu_v1_peer_proto_rawDesc = "" +
 	"\n" +
 	"\x13retsu/v1/peer.proto\x12\bretsu.v1\"\x0e\n" +
-	"\fHelloRequest\"T\n" +
+	"\fHelloRequest\"q\n" +
 	"\rHelloResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\rR\aversion\x12\x19\n" +
-	"\bclock_ns\x18\x03 \x01(\x03R\aclockNs2@\n" +
+	"\bclock_ns\x18\x03 \x01(\x03R\aclockNs\x12\x1b\n" +
+	"\tmax_bytes\x18\x04 \x01(\x03R\bmaxBytes2@\n" +
 	"\x04Peer\x128\n" +
 	"\x05Hello\x12\x16.retsu.v1.HelloRequest\x1a\x17.retsu.v1.HelloResponseB.Z,github.com/suka712/retsu/api/retsuv1;retsuv1b\x06proto3"
 

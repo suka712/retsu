@@ -36,7 +36,8 @@ func (n *Node) lead(ctx context.Context) {
 			continue
 		case <-t.C:
 		}
-		if now, ok := n.Now(); ok {
+		// A schedule that comes due while there is no room stays due.
+		if now, ok := n.Now(); ok && n.checkRoom(0) == nil {
 			for _, s := range n.fsm.DueSchedules(now.UnixMilli()) {
 				n.fire(ctx, s, now)
 			}

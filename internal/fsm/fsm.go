@@ -60,6 +60,7 @@ type FSM struct {
 	mu        sync.RWMutex
 	version   uint32
 	now       int64
+	bytes     int64 // see size.go
 	nextID    uint64
 	nextToken uint64
 	jobs      map[uint64]*job
@@ -91,6 +92,7 @@ func New(onReady func(queue string, available int)) *FSM {
 
 func (f *FSM) reset() {
 	f.version, f.now, f.nextID, f.nextToken = 0, 0, 1, 1
+	f.bytes = 0
 	f.jobs = map[uint64]*job{}
 	f.queues = map[string]*queue{}
 	f.schedules = map[string]schedule{}
@@ -209,6 +211,7 @@ func (f *FSM) queue(name string) *queue {
 	if q == nil {
 		q = &queue{name: name, cfg: withDefaults(nil), uniq: map[string]*unique{}}
 		f.queues[name] = q
+		f.bytes += queueOverhead
 	}
 	return q
 }
@@ -246,6 +249,7 @@ func (f *FSM) removeJob(j *job) {
 	f.setState(j, pb.JobState_JOB_STATE_UNSPECIFIED, 0)
 	f.releaseUnique(j)
 	delete(f.jobs, j.id)
+	f.bytes -= j.size()
 }
 
 func (f *FSM) releaseUnique(j *job) {
@@ -257,7 +261,7 @@ func (f *FSM) releaseUnique(j *job) {
 	if u.until > f.now {
 		f.uniqTimers.set(u, u.until)
 	} else {
-		delete(u.q.uniq, u.key)
+		f.dropKey(u)
 	}
 }
 
@@ -324,6 +328,7 @@ func (f *FSM) enqueueOne(n *pb.NewJob, schedule string) *pb.Enqueued {
 	}
 	f.nextID++
 	f.jobs[j.id] = j
+	f.bytes += j.size()
 	q.enqueued++
 	if n.UniqueKey != "" {
 		j.uniq = &unique{
@@ -331,6 +336,7 @@ func (f *FSM) enqueueOne(n *pb.NewJob, schedule string) *pb.Enqueued {
 			until: f.now + n.UniqueTtlMs, jobID: j.id, live: true,
 		}
 		q.uniq[n.UniqueKey] = j.uniq
+		f.bytes += j.uniq.size()
 	}
 	if due := max(n.RunAtMs, f.now+n.DelayMs); due > f.now {
 		f.setState(j, pb.JobState_JOB_STATE_SCHEDULED, due)
@@ -389,7 +395,7 @@ func (f *FSM) settle(r *pb.SettleRequest) *pb.SettleResponse {
 		case pb.Settlement_ACTION_NACK:
 			f.fail(j, s.Error, s.DurationMs)
 		case pb.Settlement_ACTION_KILL:
-			j.lastError = truncate(s.Error)
+			f.setError(j, truncate(s.Error))
 			f.kill(j)
 		case pb.Settlement_ACTION_EXTEND:
 			f.jobTimers.set(j, f.now+s.DurationMs)
@@ -404,7 +410,7 @@ func (f *FSM) settle(r *pb.SettleRequest) *pb.SettleResponse {
 }
 
 func (f *FSM) fail(j *job, msg string, delay int64) {
-	j.lastError = truncate(msg)
+	f.setError(j, truncate(msg))
 	if j.attempt >= j.attemptLimit() {
 		f.kill(j)
 		return
@@ -514,7 +520,7 @@ func (f *FSM) runTimers() {
 			f.setState(j, pb.JobState_JOB_STATE_READY, 0)
 		case pb.JobState_JOB_STATE_LEASED:
 			j.q.expired++
-			j.lastError = "lease expired; held by " + j.worker
+			f.setError(j, "lease expired; held by "+j.worker)
 			if j.attempt >= j.attemptLimit() {
 				f.kill(j)
 			} else {
@@ -530,7 +536,7 @@ func (f *FSM) runTimers() {
 			break
 		}
 		f.uniqTimers.remove(u)
-		delete(u.q.uniq, u.key)
+		f.dropKey(u)
 	}
 	for range timerBudget {
 		s, ok := f.sessionTimers.peek()

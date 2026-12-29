@@ -556,11 +556,16 @@ func randomOp(r *rand.Rand, now int64, held *[]*pb.LeasedJob) *pb.Op {
 func check(t *testing.T, f *FSM) {
 	t.Helper()
 	counts := map[*queue]*[5]uint64{}
-	timers := 0
+	timers, bytes := 0, int64(0)
 	for _, q := range f.queues {
 		counts[q] = &[5]uint64{}
+		bytes += queueOverhead
+		for _, u := range q.uniq {
+			bytes += u.size()
+		}
 	}
 	for id, j := range f.jobs {
+		bytes += j.size()
 		if id != j.id || j.state == pb.JobState_JOB_STATE_UNSPECIFIED {
 			t.Fatalf("bad job %d: %+v", id, j)
 		}
@@ -597,6 +602,9 @@ func check(t *testing.T, f *FSM) {
 				t.Fatalf("queue %s is off by %d jobs that are %v", q.name, int64(n), pb.JobState(s))
 			}
 		}
+	}
+	if bytes != f.bytes {
+		t.Fatalf("counted %d bytes, want %d", f.bytes, bytes)
 	}
 	if timers != len(f.jobTimers.items) {
 		t.Fatalf("%d timers, want %d", len(f.jobTimers.items), timers)

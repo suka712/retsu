@@ -160,6 +160,7 @@ func (f *FSM) Restore(rc io.ReadCloser) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.version, f.now, f.nextID, f.nextToken = fresh.version, fresh.now, fresh.nextID, fresh.nextToken
+	f.bytes = fresh.bytes
 	f.jobs, f.queues, f.schedules = fresh.jobs, fresh.queues, fresh.schedules
 	f.sessions, f.nodes = fresh.sessions, fresh.nodes
 	f.jobTimers, f.uniqTimers, f.sessionTimers = fresh.jobTimers, fresh.uniqTimers, fresh.sessionTimers
@@ -182,10 +183,12 @@ func (f *FSM) load(rec *pb.SnapshotRecord) error {
 		q.retried, q.died, q.expired = r.Queue.RetriedTotal, r.Queue.DeadTotal, r.Queue.ExpiredTotal
 	case *pb.SnapshotRecord_Unique:
 		q := f.queue(r.Unique.Queue)
-		q.uniq[r.Unique.Key] = &unique{
+		u := &unique{
 			timer: timer{id: r.Unique.JobId}, q: q, key: r.Unique.Key,
 			until: r.Unique.UntilMs, jobID: r.Unique.JobId,
 		}
+		q.uniq[u.key] = u
+		f.bytes += u.size()
 	case *pb.SnapshotRecord_Job:
 		p := r.Job
 		j := &job{
@@ -194,6 +197,7 @@ func (f *FSM) load(rec *pb.SnapshotRecord) error {
 			enqueuedAt: p.EnqueuedAtMs, lastError: p.LastError, schedule: p.Schedule,
 		}
 		f.jobs[j.id] = j
+		f.bytes += j.size()
 		f.loaded = append(f.loaded, j)
 		f.setState(j, p.State, p.DueMs)
 		j.token, j.worker = p.Token, p.Worker
