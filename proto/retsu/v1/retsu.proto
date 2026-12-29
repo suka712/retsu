@@ -197,6 +197,9 @@ message QueueConfig {
   uint32 rate_jobs = 8;
   int64 rate_period_ms = 9;
   uint32 rate_burst = 10;
+  // How often each priority has its turn, relative to the others that have jobs.
+  // One without a weight waits for those that have. Empty means strict priority.
+  repeated uint32 weights = 11;
 }
 
 message PutQueueRequest {

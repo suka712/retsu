@@ -6,7 +6,7 @@ Redis, no Postgres, one binary.
 
 - **At-least-once delivery** with leases, automatic renewal and fencing tokens
 - **Retries** with exponential backoff and jitter, then a **dead-letter queue**
-- **Priorities**, delayed jobs, pausing
+- **Priorities**, strict or weighted, delayed jobs, pausing
 - **Limits per queue** on rate, concurrency and size
 - **Cron schedules** with time zones, fired once per tick across the cluster
 - **Safe client retries**: an enqueue retried through a failover is applied once
@@ -62,6 +62,9 @@ schedule skips its turn.
 With `RateLimit` a queue hands out only so many jobs a second, for work that calls an
 API with a limit of its own. The count is part of the replicated state, so it holds
 across all workers and through a failover. Retries count too.
+
+Higher priorities go first, however long the others have waited. With `Weights` they
+take turns instead, some more often than others.
 
 `DeleteQueue` removes a queue for good, along with its jobs if told to.
 
@@ -306,7 +309,6 @@ rather than summing across nodes.
 - One Raft group: adding nodes adds safety, not throughput.
 - Completed jobs are not kept; only counters remain.
 - Payloads are limited to 256 KiB, and a request to 4 MiB or 10,000 jobs.
-- Strict priority: a constant stream of high-priority work starves the rest.
 - raft-wal, which stores the log, still calls itself experimental.
 
 ## License

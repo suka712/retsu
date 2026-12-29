@@ -192,6 +192,16 @@ func queue(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		return err
 	})
 	fs.IntVar(&q.RateBurst, "burst", 0, "how many jobs -rate lets through at once after a quiet time (default a tenth of a second's worth)")
+	fs.Func("weights", "share workers out among priorities, lowest first, such as 1,2,4 (default highest first)", func(s string) error {
+		for w := range strings.SplitSeq(s, ",") {
+			n, err := strconv.Atoi(w)
+			if err != nil {
+				return err
+			}
+			q.Weights = append(q.Weights, n)
+		}
+		return nil
+	})
 	del := fs.Bool("delete", false, "delete the queue instead; it must be empty")
 	force := fs.Bool("force", false, "with -delete, delete its jobs too")
 	fs.Usage = func() {

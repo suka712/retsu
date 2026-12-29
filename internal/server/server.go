@@ -246,6 +246,8 @@ func (s *server) PutQueue(ctx context.Context, r *pb.PutQueueRequest) (*pb.PutQu
 		return nil, invalid("the period of a rate limit must be between 0 and a year")
 	case c.GetRateJobs() == 0 && (c.GetRatePeriodMs() > 0 || c.GetRateBurst() > 0):
 		return nil, invalid("a rate limit needs a number of jobs")
+	case len(c.GetWeights()) > fsm.Priorities:
+		return nil, invalid("there are only %d priorities to give weights", fsm.Priorities)
 	}
 	return propose[*pb.PutQueueResponse](ctx, s, &pb.Op{Op: &pb.Op_PutQueue{PutQueue: r}})
 }

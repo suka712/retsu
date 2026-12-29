@@ -69,6 +69,7 @@ func withDefaults(c *pb.QueueConfig) *pb.QueueConfig {
 		DeadRetentionMs: c.GetDeadRetentionMs(),
 		MaxJobs:         c.GetMaxJobs(),
 		RateJobs:        c.GetRateJobs(),
+		Weights:         c.GetWeights(),
 	}
 	if out.MaxAttempts == 0 {
 		out.MaxAttempts = DefaultMaxAttempts
@@ -115,21 +116,45 @@ func (q *queue) leasable(more int, now int64) int {
 	return int(n)
 }
 
-// pop takes the oldest ready job of the highest priority.
-func (q *queue) pop() *job {
+// pop takes the oldest ready job of the highest priority or, if priorities have
+// weights, of the one whose turn it is. draw decides that.
+func (q *queue) pop(draw uint64) *job {
+	turn, total := -1, uint64(0)
 	for p := Priorities - 1; p >= 0; p-- {
-		for {
-			j := q.ready[p].popFront()
-			if j == nil {
-				break
+		if !q.waiting(p) {
+			continue
+		}
+		if turn < 0 {
+			turn = p
+		}
+		if p >= len(q.cfg.Weights) {
+			continue
+		}
+		// Going by each in turn, the odds come out in proportion to the weights.
+		if w := uint64(q.cfg.Weights[p]); w > 0 {
+			total += w
+			if mix(draw+uint64(p))%total < w {
+				turn = p
 			}
-			if j.state == pb.JobState_JOB_STATE_READY {
-				return j
-			}
-			// Cancelled while waiting; its slot is reclaimed here.
 		}
 	}
-	return nil
+	if turn < 0 {
+		return nil
+	}
+	return q.ready[turn].popFront()
+}
+
+// waiting reports whether a priority has jobs that are ready, and reclaims the
+// slots at its front of those cancelled since.
+func (q *queue) waiting(p int) bool {
+	d := &q.ready[p]
+	for d.n > 0 {
+		if d.buf[d.head].state == pb.JobState_JOB_STATE_READY {
+			return true
+		}
+		d.popFront()
+	}
+	return false
 }
 
 func (q *queue) info() *pb.QueueInfo {

@@ -23,6 +23,12 @@ type QueueConfig struct {
 	RateLimit  int           // unlimited
 	RatePeriod time.Duration // 1s
 	RateBurst  int           // as many as fit in a tenth of a second
+
+	// Weights shares workers out among priorities, lowest first: with {1, 2},
+	// priority 1 gets two jobs for each that priority 0 gets, while both have any.
+	// A priority without a weight waits for those that have one. By default a
+	// higher priority always goes first.
+	Weights []int
 }
 
 // ConfigureQueue creates or updates a queue, replacing its whole policy.
@@ -33,6 +39,9 @@ func (c *Client) ConfigureQueue(ctx context.Context, name string, q QueueConfig)
 		MaxInFlight: uint32(q.MaxInFlight), MaxJobs: uint64(max(q.MaxJobs, 0)), Paused: q.Paused, DeadRetentionMs: millis(q.DeadRetention),
 		RateJobs: uint32(max(q.RateLimit, 0)), RatePeriodMs: millis(q.RatePeriod), RateBurst: uint32(max(q.RateBurst, 0)),
 	}}
+	for _, w := range q.Weights {
+		req.Config.Weights = append(req.Config.Weights, uint32(max(w, 0)))
+	}
 	_, err := call(ctx, c, attemptTimeout, func(ctx context.Context, api pb.RetsuClient) (*pb.PutQueueResponse, error) {
 		return api.PutQueue(ctx, req)
 	})

@@ -98,3 +98,39 @@ func TestRateBurst(t *testing.T) {
 	h.config(&pb.QueueConfig{})
 	want(0, 50)
 }
+
+func TestWeights(t *testing.T) {
+	const each = 6000
+	share := func(h *h, leases int) map[uint32]int {
+		got := map[uint32]int{}
+		for range leases {
+			for _, j := range h.lease(10) {
+				got[j.Priority]++
+			}
+		}
+		return got
+	}
+	h := newH(t)
+	h.fill(each, 0, 1, 3, 5, 9)
+	h.config(&pb.QueueConfig{Weights: []uint32{1, 2, 0, 0, 0, 5}})
+	got := share(h, 800)
+	for p, w := range map[uint32]int{0: 1, 1: 2, 3: 0, 5: 5, 9: 0} {
+		if want := 1000 * w; got[p] < want*9/10 || got[p] > want*11/10 {
+			t.Errorf("priority %d got %d of 8000 jobs, want about %d", p, got[p], want)
+		}
+	}
+	// Once those with a weight are empty, the others have their turn, highest first.
+	got = share(h, (3*each-8000)/10)
+	if got[3]+got[9] != 0 {
+		t.Errorf("priorities 3 and 9 got %d and %d jobs before their turn", got[3], got[9])
+	}
+	if got = share(h, 1); got[9] != 10 {
+		t.Errorf("got %v, want 10 jobs of priority 9", got)
+	}
+
+	h = newH(t)
+	h.fill(20, 0, 9)
+	if got := share(h, 2); got[9] != 20 {
+		t.Errorf("without weights the highest priority got %d of 20", got[9])
+	}
+}

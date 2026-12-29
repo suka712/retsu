@@ -383,7 +383,7 @@ func (f *FSM) lease(r *pb.LeaseRequest) Result {
 		if size >= leaseBytes {
 			break
 		}
-		j := q.pop()
+		j := q.pop(f.nextToken * 0x9e3779b97f4a7c15)
 		size += j.length()
 		f.before(j)
 		j.attempt++
@@ -459,12 +459,15 @@ func backoff(c *pb.QueueConfig, id uint64, attempt uint32) int64 {
 	if shift := attempt - 1; shift < 32 && c.BackoffBaseMs < c.BackoffMaxMs>>shift {
 		d = c.BackoffBaseMs << shift
 	}
-	h := id*0x9e3779b97f4a7c15 + uint64(attempt)
+	half := max(d/2, 1)
+	return half + int64(mix(id*0x9e3779b97f4a7c15+uint64(attempt))%uint64(half))
+}
+
+// mix scatters h. Replicas agree on what comes out, unlike on a random number.
+func mix(h uint64) uint64 {
 	h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9
 	h = (h ^ (h >> 27)) * 0x94d049bb133111eb
-	h ^= h >> 31
-	half := max(d/2, 1)
-	return half + int64(h%uint64(half))
+	return h ^ (h >> 31)
 }
 
 func truncate(s string) string {

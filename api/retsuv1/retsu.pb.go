@@ -1277,9 +1277,12 @@ type QueueConfig struct {
 	// Cap on jobs handed out per rate_period_ms, retries included; 0 is unlimited.
 	// They are spread evenly, but up to rate_burst that went unused may follow at
 	// once.
-	RateJobs      uint32 `protobuf:"varint,8,opt,name=rate_jobs,json=rateJobs,proto3" json:"rate_jobs,omitempty"`
-	RatePeriodMs  int64  `protobuf:"varint,9,opt,name=rate_period_ms,json=ratePeriodMs,proto3" json:"rate_period_ms,omitempty"`
-	RateBurst     uint32 `protobuf:"varint,10,opt,name=rate_burst,json=rateBurst,proto3" json:"rate_burst,omitempty"`
+	RateJobs     uint32 `protobuf:"varint,8,opt,name=rate_jobs,json=rateJobs,proto3" json:"rate_jobs,omitempty"`
+	RatePeriodMs int64  `protobuf:"varint,9,opt,name=rate_period_ms,json=ratePeriodMs,proto3" json:"rate_period_ms,omitempty"`
+	RateBurst    uint32 `protobuf:"varint,10,opt,name=rate_burst,json=rateBurst,proto3" json:"rate_burst,omitempty"`
+	// How often each priority has its turn, relative to the others that have jobs.
+	// One without a weight waits for those that have. Empty means strict priority.
+	Weights       []uint32 `protobuf:"varint,11,rep,packed,name=weights,proto3" json:"weights,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1382,6 +1385,13 @@ func (x *QueueConfig) GetRateBurst() uint32 {
 		return x.RateBurst
 	}
 	return 0
+}
+
+func (x *QueueConfig) GetWeights() []uint32 {
+	if x != nil {
+		return x.Weights
+	}
+	return nil
 }
 
 type PutQueueRequest struct {
@@ -2871,7 +2881,7 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\x04jobs\x18\x01 \x03(\v2\r.retsu.v1.JobR\x04jobs\"\"\n" +
 	"\x10CancelJobRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\"\x13\n" +
-	"\x11CancelJobResponse\"\xe3\x02\n" +
+	"\x11CancelJobResponse\"\xfd\x02\n" +
 	"\vQueueConfig\x12!\n" +
 	"\fmax_attempts\x18\x01 \x01(\rR\vmaxAttempts\x12&\n" +
 	"\x0fbackoff_base_ms\x18\x02 \x01(\x03R\rbackoffBaseMs\x12$\n" +
@@ -2884,7 +2894,8 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\x0erate_period_ms\x18\t \x01(\x03R\fratePeriodMs\x12\x1d\n" +
 	"\n" +
 	"rate_burst\x18\n" +
-	" \x01(\rR\trateBurst\"T\n" +
+	" \x01(\rR\trateBurst\x12\x18\n" +
+	"\aweights\x18\v \x03(\rR\aweights\"T\n" +
 	"\x0fPutQueueRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12-\n" +
 	"\x06config\x18\x02 \x01(\v2\x15.retsu.v1.QueueConfigR\x06config\"\x12\n" +
