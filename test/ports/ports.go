@@ -4,12 +4,19 @@ package ports
 import (
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"net"
+	"os"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 )
+
+// Each test process hands out its ports in turn, and starts somewhere else than others
+// that run at the same time. So none is given to two nodes, even while one is down.
+var last atomic.Uint32
+
+func init() { last.Store(uint32(os.Getpid() * 1009)) }
 
 // Listen listens on a free local port. Port 0 would give one from the range that the
 // system also takes ports from for outgoing connections. While the node is down, any
@@ -19,7 +26,7 @@ func Listen(t testing.TB) net.Listener {
 	var err error
 	for range 100 {
 		var l net.Listener
-		if l, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 16000+rand.IntN(16000))); err == nil {
+		if l, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 16000+last.Add(1)%16000)); err == nil {
 			return l
 		}
 	}
