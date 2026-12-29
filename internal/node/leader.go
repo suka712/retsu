@@ -40,6 +40,7 @@ func (n *Node) lead(ctx context.Context) {
 				n.fire(ctx, s, now)
 			}
 		}
+		n.wakeForRates()
 		// Any command advances the clock, so an explicit tick is only needed
 		// when nothing else has done so. Loop: one tick expires a bounded batch.
 		now := n.clock.stamp(ctx)

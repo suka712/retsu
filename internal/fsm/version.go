@@ -10,7 +10,8 @@ import pb "github.com/suka712/retsu/api/retsuv1"
 //	1  set_version, delete_queue, QueueConfig.max_jobs; the leader writes the
 //	   time that a majority agrees on
 //	2  snapshots give the order of ready jobs, and payloads may be left on disk
-const Version = 2
+//	3  QueueConfig.rate_jobs
+const Version = 3
 
 // Needs returns the cluster version that op needs.
 func Needs(op *pb.Op) uint32 {
@@ -18,7 +19,10 @@ func Needs(op *pb.Op) uint32 {
 	case *pb.Op_SetVersion, *pb.Op_DeleteQueue:
 		return 1
 	case *pb.Op_PutQueue:
-		if o.PutQueue.Config.GetMaxJobs() > 0 {
+		switch c := o.PutQueue.Config; {
+		case c.GetRateJobs() > 0:
+			return 3
+		case c.GetMaxJobs() > 0:
 			return 1
 		}
 	}

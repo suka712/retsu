@@ -183,7 +183,7 @@ func (f *FSM) load(rec *pb.SnapshotRecord, files map[uint32]*payload.File) error
 	case *pb.SnapshotRecord_Queue:
 		// Per-state counts are rebuilt as jobs load.
 		q := f.queue(r.Queue.Name)
-		q.cfg = withDefaults(r.Queue.Config)
+		q.cfg, q.paid = withDefaults(r.Queue.Config), rec.PaidNs
 		q.enqueued, q.completed = r.Queue.EnqueuedTotal, r.Queue.CompletedTotal
 		q.retried, q.died, q.expired = r.Queue.RetriedTotal, r.Queue.DeadTotal, r.Queue.ExpiredTotal
 	case *pb.SnapshotRecord_Unique:

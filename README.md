@@ -6,7 +6,8 @@ Redis, no Postgres, one binary.
 
 - **At-least-once delivery** with leases, automatic renewal and fencing tokens
 - **Retries** with exponential backoff and jitter, then a **dead-letter queue**
-- **Priorities**, delayed jobs, per-queue concurrency and size limits, pausing
+- **Priorities**, delayed jobs, pausing
+- **Limits per queue** on rate, concurrency and size
 - **Cron schedules** with time zones, fired once per tick across the cluster
 - **Safe client retries**: an enqueue retried through a failover is applied once
 - Go SDK, CLI, Prometheus metrics
@@ -57,6 +58,10 @@ w.Run(ctx) // until ctx ends, then finishes or hands back what is in progress
 A queue can be given a limit with `MaxJobs`. Past it `Enqueue` fails at once with
 `retsu.ErrQueueFull`, so the producer can wait, slow down or drop the work, and a
 schedule skips its turn.
+
+With `RateLimit` a queue hands out only so many jobs a second, for work that calls an
+API with a limit of its own. The count is part of the replicated state, so it holds
+across all workers and through a failover. Retries count too.
 
 `DeleteQueue` removes a queue for good, along with its jobs if told to.
 

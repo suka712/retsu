@@ -93,6 +93,14 @@ func (c *clock) stamp(ctx context.Context) int64 {
 	return c.next().Milliseconds()
 }
 
+// now is about what stamp would return, without asking anyone.
+func (c *clock) now() int64 {
+	if c.n.fsm.Version() < clockVersion {
+		return c.n.cfg.Now().UnixMilli()
+	}
+	return c.next().Milliseconds()
+}
+
 // Now is the agreed time, for judging when something is due by the calendar.
 func (n *Node) Now() (time.Time, bool) {
 	if n.fsm.Version() < clockVersion {

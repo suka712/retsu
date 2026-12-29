@@ -14,6 +14,7 @@ import (
 type waiters struct {
 	mu     sync.Mutex
 	queues map[string]*list.List
+	asked  map[string]int // jobs, see ask
 }
 
 type waiter struct {
@@ -24,7 +25,9 @@ type waiter struct {
 	lease *proposal
 }
 
-func newWaiters() *waiters { return &waiters{queues: map[string]*list.List{}} }
+func newWaiters() *waiters {
+	return &waiters{queues: map[string]*list.List{}, asked: map[string]int{}}
+}
 
 func (w *waiters) add(r *pb.LeaseRequest) *waiter {
 	w.mu.Lock()
@@ -87,6 +90,32 @@ func (w *waiters) empty() bool {
 	return len(w.queues) == 0
 }
 
+// ask records that leases for so many jobs are on their way through the log.
+func (w *waiters) ask(queue string, jobs int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.asked[queue] += jobs; w.asked[queue] == 0 {
+		delete(w.asked, queue)
+	}
+}
+
+// wakeForRates rouses consumers of queues whose rate limit lets more jobs through
+// now than it did. No command comes with that, as with other reasons to wake.
+func (n *Node) wakeForRates() {
+	w := n.waiters
+	w.mu.Lock()
+	asked := make(map[string]int, len(w.queues))
+	for queue := range w.queues {
+		asked[queue] = w.asked[queue]
+	}
+	w.mu.Unlock()
+	for queue, jobs := range asked {
+		w.wake(queue, n.available(queue)-jobs)
+	}
+}
+
+func (n *Node) available(queue string) int { return n.fsm.Available(queue, n.clock.now()) }
+
 // ride returns leases for consumers that are waiting for what this batch adds. In
 // the same log entry as the jobs, they save the second trip through the log that a
 // consumer would make once woken. One that turns out to get nothing, because its
@@ -107,7 +136,7 @@ func (n *Node) ride(batch []*proposal, now int64) []*proposal {
 	}
 	var leases []*proposal
 	for queue, added := range adds {
-		n.waiters.rouse(queue, n.fsm.Leasable(queue, added), func(x *waiter) {
+		n.waiters.rouse(queue, n.fsm.Leasable(queue, added, now), func(x *waiter) {
 			x.lease = &proposal{op: &pb.Op{Op: &pb.Op_Lease{Lease: x.req}}, done: make(chan fsm.Result, 1)}
 			leases = append(leases, x.lease)
 		})
@@ -136,7 +165,7 @@ func (n *Node) Lease(ctx context.Context, r *pb.LeaseRequest) (*pb.LeaseResponse
 		if !n.IsLeader() {
 			return nil, n.NotLeader()
 		}
-		if n.fsm.Available(r.Queue) > 0 {
+		if n.available(r.Queue) > 0 {
 			res, err := n.tryLease(ctx, r)
 			if err != nil || len(res.Jobs) > 0 {
 				return res, err
@@ -147,7 +176,7 @@ func (n *Node) Lease(ctx context.Context, r *pb.LeaseRequest) (*pb.LeaseResponse
 		}
 		w := n.waiters.add(r)
 		// A job may have arrived, or leadership left, before we were listed.
-		if (n.fsm.Available(r.Queue) > 0 || !n.IsLeader()) && n.waiters.remove(w) {
+		if (n.available(r.Queue) > 0 || !n.IsLeader()) && n.waiters.remove(w) {
 			continue
 		}
 		waiting := true
@@ -169,13 +198,15 @@ func (n *Node) Lease(ctx context.Context, r *pb.LeaseRequest) (*pb.LeaseResponse
 		}
 		if !waiting {
 			// We were woken as we gave up; pass it on.
-			n.waiters.wake(r.Queue, n.fsm.Available(r.Queue))
+			n.waiters.wake(r.Queue, n.available(r.Queue))
 			return &pb.LeaseResponse{}, ctx.Err()
 		}
 	}
 }
 
 func (n *Node) tryLease(ctx context.Context, r *pb.LeaseRequest) (*pb.LeaseResponse, error) {
+	n.waiters.ask(r.Queue, int(r.MaxJobs))
+	defer n.waiters.ask(r.Queue, -int(r.MaxJobs))
 	p, err := n.submit(ctx, &pb.Op{Op: &pb.Op_Lease{Lease: r}})
 	if err != nil {
 		return nil, err

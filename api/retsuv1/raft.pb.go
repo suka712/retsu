@@ -495,7 +495,9 @@ type SnapshotRecord struct {
 	// first. Without it they are in that order already.
 	Order uint64 `protobuf:"varint,9,opt,name=order,proto3" json:"order,omitempty"`
 	// Stands in for the payload in a snapshot that a node keeps for itself.
-	Stored        *StoredPayload `protobuf:"bytes,10,opt,name=stored,proto3" json:"stored,omitempty"`
+	Stored *StoredPayload `protobuf:"bytes,10,opt,name=stored,proto3" json:"stored,omitempty"`
+	// Goes with a queue that has had a rate limit: see queue.paid.
+	PaidNs        int64 `protobuf:"varint,11,opt,name=paid_ns,json=paidNs,proto3" json:"paid_ns,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -621,6 +623,13 @@ func (x *SnapshotRecord) GetStored() *StoredPayload {
 		return x.Stored
 	}
 	return nil
+}
+
+func (x *SnapshotRecord) GetPaidNs() int64 {
+	if x != nil {
+		return x.PaidNs
+	}
+	return 0
 }
 
 type isSnapshotRecord_Record interface {
@@ -1128,7 +1137,7 @@ const file_retsu_v1_raft_proto_rawDesc = "" +
 	"\fFireSchedule\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x13\n" +
 	"\x05at_ms\x18\x02 \x01(\x03R\x04atMs\x12\x17\n" +
-	"\anext_ms\x18\x03 \x01(\x03R\x06nextMs\"\xc7\x03\n" +
+	"\anext_ms\x18\x03 \x01(\x03R\x06nextMs\"\xe0\x03\n" +
 	"\x0eSnapshotRecord\x122\n" +
 	"\x06header\x18\x01 \x01(\v2\x18.retsu.v1.SnapshotHeaderH\x00R\x06header\x12+\n" +
 	"\x05queue\x18\x02 \x01(\v2\x13.retsu.v1.QueueInfoH\x00R\x05queue\x12!\n" +
@@ -1140,7 +1149,8 @@ const file_retsu_v1_raft_proto_rawDesc = "" +
 	"\tend_count\x18\b \x01(\x04H\x00R\bendCount\x12\x14\n" +
 	"\x05order\x18\t \x01(\x04R\x05order\x12/\n" +
 	"\x06stored\x18\n" +
-	" \x01(\v2\x17.retsu.v1.StoredPayloadR\x06storedB\b\n" +
+	" \x01(\v2\x17.retsu.v1.StoredPayloadR\x06stored\x12\x17\n" +
+	"\apaid_ns\x18\v \x01(\x03R\x06paidNsB\b\n" +
 	"\x06record\"S\n" +
 	"\rStoredPayload\x12\x12\n" +
 	"\x04file\x18\x01 \x01(\rR\x04file\x12\x16\n" +

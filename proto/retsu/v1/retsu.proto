@@ -191,6 +191,12 @@ message QueueConfig {
   int64 dead_retention_ms = 6;
   // Cap on jobs waiting or running; 0 is unlimited. Dead ones do not count.
   uint64 max_jobs = 7;
+  // Cap on jobs handed out per rate_period_ms, retries included; 0 is unlimited.
+  // They are spread evenly, but up to rate_burst that went unused may follow at
+  // once.
+  uint32 rate_jobs = 8;
+  int64 rate_period_ms = 9;
+  uint32 rate_burst = 10;
 }
 
 message PutQueueRequest {

@@ -241,6 +241,12 @@ func (s *server) PutQueue(ctx context.Context, r *pb.PutQueueRequest) (*pb.PutQu
 	if c := r.Config; c.GetBackoffBaseMs() < 0 || c.GetBackoffMaxMs() < 0 || c.GetDeadRetentionMs() < 0 {
 		return nil, invalid("durations must not be negative")
 	}
+	switch c := r.Config; {
+	case c.GetRatePeriodMs() < 0 || c.GetRatePeriodMs() > fsm.MaxRatePeriodMs:
+		return nil, invalid("the period of a rate limit must be between 0 and a year")
+	case c.GetRateJobs() == 0 && (c.GetRatePeriodMs() > 0 || c.GetRateBurst() > 0):
+		return nil, invalid("a rate limit needs a number of jobs")
+	}
 	return propose[*pb.PutQueueResponse](ctx, s, &pb.Op{Op: &pb.Op_PutQueue{PutQueue: r}})
 }
 

@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -128,5 +129,31 @@ func TestLeaseStaysBehind(t *testing.T) {
 		if rode := n.ride([]*proposal{{op: enqueueOp(job)}}, 0); len(rode) != 0 {
 			t.Errorf("queue %q: %d leases rode along, want none", q, len(rode))
 		}
+	}
+}
+
+// TestRateLimitWakesConsumers has consumers wait on a queue that lets through a job
+// every 50 ms. Nothing else happens there that would wake them.
+func TestRateLimitWakesConsumers(t *testing.T) {
+	n := openOne(t)
+	n.put(t, &pb.Op{Op: &pb.Op_PutQueue{PutQueue: &pb.PutQueueRequest{Name: "q", Config: &pb.QueueConfig{RateJobs: 20, RateBurst: 1}}}})
+	const jobs = 10
+	for range jobs {
+		n.put(t, enqueueOp(&pb.NewJob{Queue: "q"}))
+	}
+	start := time.Now()
+	var wg sync.WaitGroup
+	for range jobs {
+		wg.Go(func() {
+			res, err := n.Lease(t.Context(), &pb.LeaseRequest{Queue: "q", Worker: "w", MaxJobs: 5, LeaseMs: 60_000, WaitMs: 10_000})
+			if err != nil || len(res.Jobs) != 1 {
+				t.Errorf("a consumer got %v, %v", res, err)
+			}
+		})
+	}
+	wg.Wait()
+	// The first goes at once and the second may be 20 ms early.
+	if took := time.Since(start); took < 420*time.Millisecond || took > 2*time.Second {
+		t.Errorf("%d jobs took %v, want about 450ms", jobs, took)
 	}
 }

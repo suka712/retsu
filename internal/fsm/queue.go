@@ -13,6 +13,8 @@ const (
 	DefaultBackoffBaseMs = 1_000
 	DefaultBackoffMaxMs  = 10 * 60_000
 	DefaultRetentionMs   = 7 * 24 * 3_600_000
+	DefaultRatePeriodMs  = 1_000
+	MaxRatePeriodMs      = 366 * 24 * 3_600_000 // in nanoseconds it has to fit in an int64
 )
 
 type job struct {
@@ -52,6 +54,7 @@ type queue struct {
 	uniq   map[string]*unique
 	counts [5]uint64 // by JobState
 	index  index
+	paid   int64 // see rate.go
 
 	enqueued, completed, retried, died, expired uint64
 }
@@ -65,6 +68,7 @@ func withDefaults(c *pb.QueueConfig) *pb.QueueConfig {
 		Paused:          c.GetPaused(),
 		DeadRetentionMs: c.GetDeadRetentionMs(),
 		MaxJobs:         c.GetMaxJobs(),
+		RateJobs:        c.GetRateJobs(),
 	}
 	if out.MaxAttempts == 0 {
 		out.MaxAttempts = DefaultMaxAttempts
@@ -78,6 +82,9 @@ func withDefaults(c *pb.QueueConfig) *pb.QueueConfig {
 	if out.DeadRetentionMs <= 0 {
 		out.DeadRetentionMs = DefaultRetentionMs
 	}
+	if out.RateJobs > 0 {
+		setRate(out, c)
+	}
 	return out
 }
 
@@ -86,11 +93,11 @@ func (q *queue) unfinished() uint64 {
 	return q.counts[pb.JobState_JOB_STATE_READY] + q.counts[pb.JobState_JOB_STATE_SCHEDULED] + q.counts[pb.JobState_JOB_STATE_LEASED]
 }
 
-// available is how many jobs could be leased right now.
-func (q *queue) available() int { return q.leasable(0) }
+// available is how many jobs could be leased at this time.
+func (q *queue) available(now int64) int { return q.leasable(0, now) }
 
 // leasable is how many jobs could be leased if there were more of them.
-func (q *queue) leasable(more int) int {
+func (q *queue) leasable(more int, now int64) int {
 	if q.cfg.Paused {
 		return 0
 	}
@@ -101,6 +108,9 @@ func (q *queue) leasable(more int) int {
 			return 0
 		}
 		n = min(n, limit-leased)
+	}
+	if q.cfg.RateJobs > 0 {
+		n = min(n, q.allowance(now))
 	}
 	return int(n)
 }

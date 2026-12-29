@@ -16,6 +16,13 @@ type QueueConfig struct {
 	MaxJobs       int           // unlimited; more enqueues fail with ErrQueueFull. Dead jobs do not count
 	Paused        bool          // hand out no jobs
 	DeadRetention time.Duration // 7 days
+
+	// RateLimit caps how many jobs are handed out per RatePeriod, retries
+	// included. They are spread evenly, but up to RateBurst that went unused may
+	// follow at once.
+	RateLimit  int           // unlimited
+	RatePeriod time.Duration // 1s
+	RateBurst  int           // as many as fit in a tenth of a second
 }
 
 // ConfigureQueue creates or updates a queue, replacing its whole policy.
@@ -24,6 +31,7 @@ func (c *Client) ConfigureQueue(ctx context.Context, name string, q QueueConfig)
 	req := &pb.PutQueueRequest{Name: name, Config: &pb.QueueConfig{
 		MaxAttempts: uint32(q.MaxAttempts), BackoffBaseMs: millis(q.BackoffBase), BackoffMaxMs: millis(q.BackoffMax),
 		MaxInFlight: uint32(q.MaxInFlight), MaxJobs: uint64(max(q.MaxJobs, 0)), Paused: q.Paused, DeadRetentionMs: millis(q.DeadRetention),
+		RateJobs: uint32(max(q.RateLimit, 0)), RatePeriodMs: millis(q.RatePeriod), RateBurst: uint32(max(q.RateBurst, 0)),
 	}}
 	_, err := call(ctx, c, attemptTimeout, func(ctx context.Context, api pb.RetsuClient) (*pb.PutQueueResponse, error) {
 		return api.PutQueue(ctx, req)

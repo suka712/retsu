@@ -253,7 +253,8 @@ func (f *FSM) smallRecords() []*pb.SnapshotRecord {
 		Version: f.version, NowMs: f.now, NextId: f.nextID, NextToken: f.nextToken}}}}
 	add := func(r *pb.SnapshotRecord) { out = append(out, r) }
 	for _, name := range slices.Sorted(maps.Keys(f.queues)) {
-		add(&pb.SnapshotRecord{Record: &pb.SnapshotRecord_Queue{Queue: f.queues[name].info()}})
+		q := f.queues[name]
+		add(&pb.SnapshotRecord{Record: &pb.SnapshotRecord_Queue{Queue: q.info()}, PaidNs: q.paid})
 	}
 	for _, name := range slices.Sorted(maps.Keys(f.schedules)) {
 		add(&pb.SnapshotRecord{Record: &pb.SnapshotRecord_Schedule{

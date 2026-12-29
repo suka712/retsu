@@ -181,6 +181,17 @@ func queue(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	fs.IntVar(&q.MaxJobs, "max-jobs", 0, "limit on unfinished jobs, past which enqueues fail (default none)")
 	fs.BoolVar(&q.Paused, "paused", false, "stop handing out jobs")
 	fs.DurationVar(&q.DeadRetention, "keep-dead", 0, "how long to keep dead jobs (default 168h)")
+	fs.Func("rate", "limit on jobs handed out, such as 50 a second or 100/1m (default none)", func(s string) (err error) {
+		n, per, ok := strings.Cut(s, "/")
+		if ok {
+			if q.RatePeriod, err = time.ParseDuration(per); err != nil {
+				return err
+			}
+		}
+		q.RateLimit, err = strconv.Atoi(n)
+		return err
+	})
+	fs.IntVar(&q.RateBurst, "burst", 0, "how many jobs -rate lets through at once after a quiet time (default a tenth of a second's worth)")
 	del := fs.Bool("delete", false, "delete the queue instead; it must be empty")
 	force := fs.Bool("force", false, "with -delete, delete its jobs too")
 	fs.Usage = func() {

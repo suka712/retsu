@@ -37,22 +37,23 @@ func (f *FSM) NextTimer() (at int64, ok bool) {
 	return at, ok
 }
 
-// Available is how many jobs in the queue could be leased now.
-func (f *FSM) Available(name string) int {
+// Available is how many jobs in the queue could be leased at a time that has come,
+// though no command may have said so yet.
+func (f *FSM) Available(name string, now int64) int {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	if q := f.queues[name]; q != nil {
-		return q.available()
+		return q.available(max(now, f.now))
 	}
 	return 0
 }
 
 // Leasable is how many jobs in the queue could be leased once this many are added.
-func (f *FSM) Leasable(name string, added int) int {
+func (f *FSM) Leasable(name string, added int, now int64) int {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	if q := f.queues[name]; q != nil {
-		return q.leasable(added)
+		return q.leasable(added, max(now, f.now))
 	}
 	return added
 }

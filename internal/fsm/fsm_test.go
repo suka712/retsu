@@ -594,7 +594,8 @@ func randomOp(r *rand.Rand, now int64, held *[]*pb.LeasedJob) *pb.Op {
 		return &pb.Op{Op: &pb.Op_Cancel{Cancel: &pb.CancelJobRequest{Id: r.Uint64N(uint64(now/100) + 1)}}}
 	case x < 89:
 		return &pb.Op{Op: &pb.Op_PutQueue{PutQueue: &pb.PutQueueRequest{Name: queue, Config: &pb.QueueConfig{
-			MaxInFlight: r.Uint32N(6), MaxJobs: r.Uint64N(3) * 20, Paused: r.IntN(8) == 0, MaxAttempts: 1 + r.Uint32N(4), DeadRetentionMs: 1 + r.Int64N(60000)}}}}
+			MaxInFlight: r.Uint32N(6), MaxJobs: r.Uint64N(3) * 20, Paused: r.IntN(8) == 0, MaxAttempts: 1 + r.Uint32N(4), DeadRetentionMs: 1 + r.Int64N(60000),
+			RateJobs: r.Uint32N(3) * r.Uint32N(20), RatePeriodMs: r.Int64N(3000), RateBurst: r.Uint32N(5)}}}}
 	case x < 90:
 		return &pb.Op{Op: &pb.Op_RequeueDead{RequeueDead: &pb.DeadRequest{Queue: queue}}}
 	case x < 91 && r.IntN(4) == 0:
@@ -641,6 +642,9 @@ func check(t *testing.T, f *FSM) {
 		}
 	}
 	for q, c := range counts {
+		if q.paid > f.now*1_000_000 {
+			t.Fatalf("queue %s handed out more than its rate allows", q.name)
+		}
 		if *c != q.counts {
 			t.Fatalf("queue %s counts %v, want %v", q.name, q.counts, *c)
 		}

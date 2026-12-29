@@ -148,7 +148,7 @@ func (f *FSM) ApplyCommand(cmd *pb.Command) []Result {
 		results[i] = f.applyOp(op)
 	}
 	for q := range f.touched {
-		if n := q.available(); n > 0 && f.onReady != nil {
+		if n := q.available(f.now); n > 0 && f.onReady != nil {
 			wakes = append(wakes, wake{q.name, n})
 		}
 	}
@@ -376,7 +376,7 @@ func (f *FSM) lease(r *pb.LeaseRequest) Result {
 	if q == nil {
 		return Result{Msg: &pb.LeaseResponse{}}
 	}
-	out := make([]*pb.LeasedJob, 0, min(int(r.MaxJobs), q.available()))
+	out := make([]*pb.LeasedJob, 0, min(int(r.MaxJobs), q.available(f.now)))
 	var stored []payload.Ref
 	size := 0
 	for range cap(out) {
@@ -401,6 +401,9 @@ func (f *FSM) lease(r *pb.LeaseRequest) Result {
 			Priority: uint32(j.priority), Attempt: j.attempt, MaxAttempts: j.attemptLimit(),
 			EnqueuedAtMs: j.enqueuedAt, LeaseUntilMs: j.at,
 		})
+	}
+	if q.cfg.RateJobs > 0 {
+		q.pay(f.now, len(out))
 	}
 	return Result{Msg: &pb.LeaseResponse{Jobs: out}, stored: stored}
 }

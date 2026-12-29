@@ -68,6 +68,8 @@ message SnapshotRecord {
   uint64 order = 9;
   // Stands in for the payload in a snapshot that a node keeps for itself.
   StoredPayload stored = 10;
+  // Goes with a queue that has had a rate limit: see queue.paid.
+  int64 paid_ns = 11;
 }
 
 // StoredPayload is where a node has put a payload. It means nothing to others.
