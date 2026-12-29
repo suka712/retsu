@@ -20,8 +20,8 @@ export const failover = {
 } as const;
 
 export const faults = {
-  runs: [{ name: 'Network', injected: 138 }, { name: 'Processes', injected: 122 }, { name: 'Power', injected: 175 }],
-  injected: 435, jobs: '440,933', calls: '125,190',
+  runs: [{ name: 'Network', injected: 137 }, { name: 'Processes', injected: 121 }, { name: 'Power', injected: 180 }],
+  injected: 438, jobs: '432,665', calls: '124,793',
 };
 
 export const snapshot = [

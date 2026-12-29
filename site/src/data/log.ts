@@ -39,6 +39,6 @@ export const lines: Line[][] = [
     ['Fire', 'nightly → j41'],
   ],
   ['n1 killed', 'n2 elected by 2 of 3', ['Enqueue', 'seq 12 accepted'], 'n1 back, catching up'],
-  ['440,933 jobs, 435 faults', '0 lost, 0 duplicated', 'n1 = n2 = n3'],
+  ['432,665 jobs, 438 faults', '0 lost, 0 duplicated', 'n1 = n2 = n3'],
   [['RemoveNode', 'n3'], 'end: 15 of 15 operations'],
 ];

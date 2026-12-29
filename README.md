@@ -182,8 +182,8 @@ payloads, so that jobs also pass through files and snapshots on their way. One e
 in ten is a workflow, whose jobs must run in their order.
 
 Last soak, four minutes under the race detector with networks, processes and power
-failing in a cluster each: 435 faults, 440,933 jobs accepted, none lost, none
-duplicated, the replicas in agreement, and an order for all 125,190 calls on record.
+failing in a cluster each: 438 faults, 432,665 jobs accepted, none lost, none
+duplicated, the replicas in agreement, and an order for all 124,793 calls on record.
 
 **On separate machines.** `TestDeployed` kills and freezes the services of a real
 cluster over SSH. Its last run, 90 seconds against three machines on two networks,
