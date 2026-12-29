@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -86,13 +87,39 @@ func (n *Node) promote() {
 	}
 }
 
+// RemoveNode takes a node out of the cluster. A leader asked to remove itself
+// hands over first, and the caller is sent on to its successor.
 func (n *Node) RemoveNode(ctx context.Context, id string) error {
-	if id == n.cfg.ID {
-		return errors.New("a leader cannot remove itself; stop it first and ask its successor")
+	if !n.IsLeader() {
+		return n.NotLeader()
 	}
+	if id == n.cfg.ID {
+		if err := n.StepDown(); err != nil {
+			return err
+		}
+		return n.NotLeader()
+	}
+	n.membership.Lock()
+	defer n.membership.Unlock()
 	if err := n.raft.RemoveServer(raft.ServerID(id), 0, membershipTimeout).Error(); err != nil {
 		return n.raftError(err)
 	}
 	_, err := n.Propose(ctx, &pb.Op{Op: &pb.Op_RemoveNode{RemoveNode: id}})
 	return err
+}
+
+// StepDown hands leadership to the voter that is most up to date.
+func (n *Node) StepDown() error {
+	if !n.IsLeader() {
+		return n.NotLeader()
+	}
+	if !slices.ContainsFunc(n.members(), func(s raft.Server) bool {
+		return s.Suffrage == raft.Voter && string(s.ID) != n.cfg.ID
+	}) {
+		return errors.New("no other node can lead")
+	}
+	if err := n.raft.LeadershipTransfer().Error(); err != nil {
+		return fmt.Errorf("could not hand over leadership: %w", err)
+	}
+	return nil
 }

@@ -28,6 +28,8 @@ service Retsu {
   rpc ClusterStatus(ClusterStatusRequest) returns (ClusterStatusResponse);
   rpc AddNode(AddNodeRequest) returns (AddNodeResponse);
   rpc RemoveNode(RemoveNodeRequest) returns (RemoveNodeResponse);
+  // Hands leadership to another node.
+  rpc StepDown(StepDownRequest) returns (StepDownResponse);
 }
 
 // Session makes retries of one logical request apply once. seq must be unique
@@ -314,6 +316,10 @@ message RemoveNodeRequest {
 }
 
 message RemoveNodeResponse {}
+
+message StepDownRequest {}
+
+message StepDownResponse {}
 
 // Full is attached to RESOURCE_EXHAUSTED errors: there was no room for the jobs,
 // and none of them were added.

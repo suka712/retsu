@@ -335,6 +335,7 @@ func schedule(ctx context.Context, fs *flag.FlagSet, args []string) error {
 func cluster(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	add := fs.String("add", "", "admit a node, given as ID=RAFT_ADDR/API_ADDR")
 	remove := fs.String("remove", "", "remove the node with this id")
+	stepDown := fs.Bool("step-down", false, "have the leader hand over to another node")
 	fs.Parse(args)
 	return withClient(ctx, func(ctx context.Context, c *retsu.Client) error {
 		if *add != "" {
@@ -350,6 +351,9 @@ func cluster(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		}
 		if *remove != "" {
 			return c.RemoveNode(ctx, *remove)
+		}
+		if *stepDown {
+			return c.StepDown(ctx)
 		}
 		st, err := c.Cluster(ctx)
 		if err != nil {

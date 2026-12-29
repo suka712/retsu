@@ -2,6 +2,7 @@ package chaos
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -78,4 +79,47 @@ func TestJoinDuringAnOutage(t *testing.T) {
 	if worst > time.Second {
 		t.Errorf("an enqueue took %v while a node joined", worst)
 	}
+}
+
+// TestLeaderLeaves asks the leader to step down, and then removes whichever node
+// leads, twice, while jobs keep coming.
+func TestLeaderLeaves(t *testing.T) {
+	t.Parallel()
+	c := startCluster(t, 3, nil)
+	c.leader()
+	w := startWorkload(t, c.addrs())
+	cl, err := retsu.Dial(c.addrs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	time.Sleep(500 * time.Millisecond)
+	first := c.leader()
+	if err := cl.StepDown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if c.leader() == first {
+		t.Error("the leader stepped down but still leads")
+	}
+	for left := 2; left > 0; left-- {
+		time.Sleep(500 * time.Millisecond)
+		l := c.leader()
+		if err := cl.RemoveNode(ctx, l.cfg.ID); err != nil {
+			t.Fatalf("remove %s with %d others: %v", l.cfg.ID, left, err)
+		}
+		c.kill(l)
+		c.members = slices.DeleteFunc(c.members, func(m *member) bool { return m == l })
+	}
+	last := c.leader()
+	if err := cl.RemoveNode(ctx, last.cfg.ID); err == nil {
+		t.Error("removed the only node")
+	}
+	st, err := cl.Cluster(ctx)
+	if err != nil || len(st.Nodes) != 1 || st.Nodes[0].Id != last.cfg.ID {
+		t.Fatalf("members %v, %v", st, err)
+	}
+	w.finish()
 }

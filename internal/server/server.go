@@ -334,3 +334,7 @@ func (s *server) AddNode(ctx context.Context, r *pb.AddNodeRequest) (*pb.AddNode
 func (s *server) RemoveNode(ctx context.Context, r *pb.RemoveNodeRequest) (*pb.RemoveNodeResponse, error) {
 	return &pb.RemoveNodeResponse{}, toStatus(s.n.RemoveNode(ctx, r.Id))
 }
+
+func (s *server) StepDown(context.Context, *pb.StepDownRequest) (*pb.StepDownResponse, error) {
+	return &pb.StepDownResponse{}, toStatus(s.n.StepDown())
+}

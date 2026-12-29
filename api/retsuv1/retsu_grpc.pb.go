@@ -36,6 +36,7 @@ const (
 	Retsu_ClusterStatus_FullMethodName  = "/retsu.v1.Retsu/ClusterStatus"
 	Retsu_AddNode_FullMethodName        = "/retsu.v1.Retsu/AddNode"
 	Retsu_RemoveNode_FullMethodName     = "/retsu.v1.Retsu/RemoveNode"
+	Retsu_StepDown_FullMethodName       = "/retsu.v1.Retsu/StepDown"
 )
 
 // RetsuClient is the client API for Retsu service.
@@ -62,6 +63,8 @@ type RetsuClient interface {
 	ClusterStatus(ctx context.Context, in *ClusterStatusRequest, opts ...grpc.CallOption) (*ClusterStatusResponse, error)
 	AddNode(ctx context.Context, in *AddNodeRequest, opts ...grpc.CallOption) (*AddNodeResponse, error)
 	RemoveNode(ctx context.Context, in *RemoveNodeRequest, opts ...grpc.CallOption) (*RemoveNodeResponse, error)
+	// Hands leadership to another node.
+	StepDown(ctx context.Context, in *StepDownRequest, opts ...grpc.CallOption) (*StepDownResponse, error)
 }
 
 type retsuClient struct {
@@ -242,6 +245,16 @@ func (c *retsuClient) RemoveNode(ctx context.Context, in *RemoveNodeRequest, opt
 	return out, nil
 }
 
+func (c *retsuClient) StepDown(ctx context.Context, in *StepDownRequest, opts ...grpc.CallOption) (*StepDownResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StepDownResponse)
+	err := c.cc.Invoke(ctx, Retsu_StepDown_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // RetsuServer is the server API for Retsu service.
 // All implementations must embed UnimplementedRetsuServer
 // for forward compatibility.
@@ -266,6 +279,8 @@ type RetsuServer interface {
 	ClusterStatus(context.Context, *ClusterStatusRequest) (*ClusterStatusResponse, error)
 	AddNode(context.Context, *AddNodeRequest) (*AddNodeResponse, error)
 	RemoveNode(context.Context, *RemoveNodeRequest) (*RemoveNodeResponse, error)
+	// Hands leadership to another node.
+	StepDown(context.Context, *StepDownRequest) (*StepDownResponse, error)
 	mustEmbedUnimplementedRetsuServer()
 }
 
@@ -326,6 +341,9 @@ func (UnimplementedRetsuServer) AddNode(context.Context, *AddNodeRequest) (*AddN
 }
 func (UnimplementedRetsuServer) RemoveNode(context.Context, *RemoveNodeRequest) (*RemoveNodeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveNode not implemented")
+}
+func (UnimplementedRetsuServer) StepDown(context.Context, *StepDownRequest) (*StepDownResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StepDown not implemented")
 }
 func (UnimplementedRetsuServer) mustEmbedUnimplementedRetsuServer() {}
 func (UnimplementedRetsuServer) testEmbeddedByValue()               {}
@@ -654,6 +672,24 @@ func _Retsu_RemoveNode_Handler(srv interface{}, ctx context.Context, dec func(in
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Retsu_StepDown_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StepDownRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RetsuServer).StepDown(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Retsu_StepDown_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RetsuServer).StepDown(ctx, req.(*StepDownRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Retsu_ServiceDesc is the grpc.ServiceDesc for Retsu service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -728,6 +764,10 @@ var Retsu_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RemoveNode",
 			Handler:    _Retsu_RemoveNode_Handler,
+		},
+		{
+			MethodName: "StepDown",
+			Handler:    _Retsu_StepDown_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

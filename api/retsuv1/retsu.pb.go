@@ -2592,6 +2592,78 @@ func (*RemoveNodeResponse) Descriptor() ([]byte, []int) {
 	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{39}
 }
 
+type StepDownRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StepDownRequest) Reset() {
+	*x = StepDownRequest{}
+	mi := &file_retsu_v1_retsu_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StepDownRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StepDownRequest) ProtoMessage() {}
+
+func (x *StepDownRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_retsu_v1_retsu_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StepDownRequest.ProtoReflect.Descriptor instead.
+func (*StepDownRequest) Descriptor() ([]byte, []int) {
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{40}
+}
+
+type StepDownResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StepDownResponse) Reset() {
+	*x = StepDownResponse{}
+	mi := &file_retsu_v1_retsu_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StepDownResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StepDownResponse) ProtoMessage() {}
+
+func (x *StepDownResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_retsu_v1_retsu_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StepDownResponse.ProtoReflect.Descriptor instead.
+func (*StepDownResponse) Descriptor() ([]byte, []int) {
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{41}
+}
+
 // Full is attached to RESOURCE_EXHAUSTED errors: there was no room for the jobs,
 // and none of them were added.
 type Full struct {
@@ -2602,7 +2674,7 @@ type Full struct {
 
 func (x *Full) Reset() {
 	*x = Full{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[40]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2614,7 +2686,7 @@ func (x *Full) String() string {
 func (*Full) ProtoMessage() {}
 
 func (x *Full) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[40]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2627,7 +2699,7 @@ func (x *Full) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Full.ProtoReflect.Descriptor instead.
 func (*Full) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{40}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{42}
 }
 
 // NotLeader is attached to FAILED_PRECONDITION errors.
@@ -2640,7 +2712,7 @@ type NotLeader struct {
 
 func (x *NotLeader) Reset() {
 	*x = NotLeader{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[41]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2652,7 +2724,7 @@ func (x *NotLeader) String() string {
 func (*NotLeader) ProtoMessage() {}
 
 func (x *NotLeader) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[41]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2665,7 +2737,7 @@ func (x *NotLeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotLeader.ProtoReflect.Descriptor instead.
 func (*NotLeader) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{41}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *NotLeader) GetLeaderApiAddr() string {
@@ -2861,7 +2933,9 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\x0fAddNodeResponse\"#\n" +
 	"\x11RemoveNodeRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x14\n" +
-	"\x12RemoveNodeResponse\"\x06\n" +
+	"\x12RemoveNodeResponse\"\x11\n" +
+	"\x0fStepDownRequest\"\x12\n" +
+	"\x10StepDownResponse\"\x06\n" +
 	"\x04Full\"3\n" +
 	"\tNotLeader\x12&\n" +
 	"\x0fleader_api_addr\x18\x01 \x01(\tR\rleaderApiAddr*}\n" +
@@ -2870,7 +2944,7 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\x0fJOB_STATE_READY\x10\x01\x12\x17\n" +
 	"\x13JOB_STATE_SCHEDULED\x10\x02\x12\x14\n" +
 	"\x10JOB_STATE_LEASED\x10\x03\x12\x12\n" +
-	"\x0eJOB_STATE_DEAD\x10\x042\x8e\t\n" +
+	"\x0eJOB_STATE_DEAD\x10\x042\xd1\t\n" +
 	"\x05Retsu\x12>\n" +
 	"\aEnqueue\x12\x18.retsu.v1.EnqueueRequest\x1a\x19.retsu.v1.EnqueueResponse\x128\n" +
 	"\x05Lease\x12\x16.retsu.v1.LeaseRequest\x1a\x17.retsu.v1.LeaseResponse\x12;\n" +
@@ -2890,7 +2964,8 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\rClusterStatus\x12\x1e.retsu.v1.ClusterStatusRequest\x1a\x1f.retsu.v1.ClusterStatusResponse\x12>\n" +
 	"\aAddNode\x12\x18.retsu.v1.AddNodeRequest\x1a\x19.retsu.v1.AddNodeResponse\x12G\n" +
 	"\n" +
-	"RemoveNode\x12\x1b.retsu.v1.RemoveNodeRequest\x1a\x1c.retsu.v1.RemoveNodeResponseB.Z,github.com/suka712/retsu/api/retsuv1;retsuv1b\x06proto3"
+	"RemoveNode\x12\x1b.retsu.v1.RemoveNodeRequest\x1a\x1c.retsu.v1.RemoveNodeResponse\x12A\n" +
+	"\bStepDown\x12\x19.retsu.v1.StepDownRequest\x1a\x1a.retsu.v1.StepDownResponseB.Z,github.com/suka712/retsu/api/retsuv1;retsuv1b\x06proto3"
 
 var (
 	file_retsu_v1_retsu_proto_rawDescOnce sync.Once
@@ -2905,7 +2980,7 @@ func file_retsu_v1_retsu_proto_rawDescGZIP() []byte {
 }
 
 var file_retsu_v1_retsu_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_retsu_v1_retsu_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
+var file_retsu_v1_retsu_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_retsu_v1_retsu_proto_goTypes = []any{
 	(JobState)(0),                  // 0: retsu.v1.JobState
 	(Settlement_Action)(0),         // 1: retsu.v1.Settlement.Action
@@ -2949,8 +3024,10 @@ var file_retsu_v1_retsu_proto_goTypes = []any{
 	(*AddNodeResponse)(nil),        // 39: retsu.v1.AddNodeResponse
 	(*RemoveNodeRequest)(nil),      // 40: retsu.v1.RemoveNodeRequest
 	(*RemoveNodeResponse)(nil),     // 41: retsu.v1.RemoveNodeResponse
-	(*Full)(nil),                   // 42: retsu.v1.Full
-	(*NotLeader)(nil),              // 43: retsu.v1.NotLeader
+	(*StepDownRequest)(nil),        // 42: retsu.v1.StepDownRequest
+	(*StepDownResponse)(nil),       // 43: retsu.v1.StepDownResponse
+	(*Full)(nil),                   // 44: retsu.v1.Full
+	(*NotLeader)(nil),              // 45: retsu.v1.NotLeader
 }
 var file_retsu_v1_retsu_proto_depIdxs = []int32{
 	2,  // 0: retsu.v1.EnqueueRequest.session:type_name -> retsu.v1.Session
@@ -2988,25 +3065,27 @@ var file_retsu_v1_retsu_proto_depIdxs = []int32{
 	36, // 32: retsu.v1.Retsu.ClusterStatus:input_type -> retsu.v1.ClusterStatusRequest
 	38, // 33: retsu.v1.Retsu.AddNode:input_type -> retsu.v1.AddNodeRequest
 	40, // 34: retsu.v1.Retsu.RemoveNode:input_type -> retsu.v1.RemoveNodeRequest
-	6,  // 35: retsu.v1.Retsu.Enqueue:output_type -> retsu.v1.EnqueueResponse
-	8,  // 36: retsu.v1.Retsu.Lease:output_type -> retsu.v1.LeaseResponse
-	12, // 37: retsu.v1.Retsu.Settle:output_type -> retsu.v1.SettleResponse
-	13, // 38: retsu.v1.Retsu.GetJob:output_type -> retsu.v1.Job
-	16, // 39: retsu.v1.Retsu.ListJobs:output_type -> retsu.v1.ListJobsResponse
-	18, // 40: retsu.v1.Retsu.CancelJob:output_type -> retsu.v1.CancelJobResponse
-	21, // 41: retsu.v1.Retsu.PutQueue:output_type -> retsu.v1.PutQueueResponse
-	24, // 42: retsu.v1.Retsu.ListQueues:output_type -> retsu.v1.ListQueuesResponse
-	26, // 43: retsu.v1.Retsu.RequeueDead:output_type -> retsu.v1.DeadResponse
-	26, // 44: retsu.v1.Retsu.PurgeDead:output_type -> retsu.v1.DeadResponse
-	28, // 45: retsu.v1.Retsu.DeleteQueue:output_type -> retsu.v1.DeleteQueueResponse
-	30, // 46: retsu.v1.Retsu.PutSchedule:output_type -> retsu.v1.Schedule
-	32, // 47: retsu.v1.Retsu.DeleteSchedule:output_type -> retsu.v1.DeleteScheduleResponse
-	34, // 48: retsu.v1.Retsu.ListSchedules:output_type -> retsu.v1.ListSchedulesResponse
-	37, // 49: retsu.v1.Retsu.ClusterStatus:output_type -> retsu.v1.ClusterStatusResponse
-	39, // 50: retsu.v1.Retsu.AddNode:output_type -> retsu.v1.AddNodeResponse
-	41, // 51: retsu.v1.Retsu.RemoveNode:output_type -> retsu.v1.RemoveNodeResponse
-	35, // [35:52] is the sub-list for method output_type
-	18, // [18:35] is the sub-list for method input_type
+	42, // 35: retsu.v1.Retsu.StepDown:input_type -> retsu.v1.StepDownRequest
+	6,  // 36: retsu.v1.Retsu.Enqueue:output_type -> retsu.v1.EnqueueResponse
+	8,  // 37: retsu.v1.Retsu.Lease:output_type -> retsu.v1.LeaseResponse
+	12, // 38: retsu.v1.Retsu.Settle:output_type -> retsu.v1.SettleResponse
+	13, // 39: retsu.v1.Retsu.GetJob:output_type -> retsu.v1.Job
+	16, // 40: retsu.v1.Retsu.ListJobs:output_type -> retsu.v1.ListJobsResponse
+	18, // 41: retsu.v1.Retsu.CancelJob:output_type -> retsu.v1.CancelJobResponse
+	21, // 42: retsu.v1.Retsu.PutQueue:output_type -> retsu.v1.PutQueueResponse
+	24, // 43: retsu.v1.Retsu.ListQueues:output_type -> retsu.v1.ListQueuesResponse
+	26, // 44: retsu.v1.Retsu.RequeueDead:output_type -> retsu.v1.DeadResponse
+	26, // 45: retsu.v1.Retsu.PurgeDead:output_type -> retsu.v1.DeadResponse
+	28, // 46: retsu.v1.Retsu.DeleteQueue:output_type -> retsu.v1.DeleteQueueResponse
+	30, // 47: retsu.v1.Retsu.PutSchedule:output_type -> retsu.v1.Schedule
+	32, // 48: retsu.v1.Retsu.DeleteSchedule:output_type -> retsu.v1.DeleteScheduleResponse
+	34, // 49: retsu.v1.Retsu.ListSchedules:output_type -> retsu.v1.ListSchedulesResponse
+	37, // 50: retsu.v1.Retsu.ClusterStatus:output_type -> retsu.v1.ClusterStatusResponse
+	39, // 51: retsu.v1.Retsu.AddNode:output_type -> retsu.v1.AddNodeResponse
+	41, // 52: retsu.v1.Retsu.RemoveNode:output_type -> retsu.v1.RemoveNodeResponse
+	43, // 53: retsu.v1.Retsu.StepDown:output_type -> retsu.v1.StepDownResponse
+	36, // [36:54] is the sub-list for method output_type
+	18, // [18:36] is the sub-list for method input_type
 	18, // [18:18] is the sub-list for extension type_name
 	18, // [18:18] is the sub-list for extension extendee
 	0,  // [0:18] is the sub-list for field type_name
@@ -3023,7 +3102,7 @@ func file_retsu_v1_retsu_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_retsu_v1_retsu_proto_rawDesc), len(file_retsu_v1_retsu_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   42,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

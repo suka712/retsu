@@ -146,7 +146,17 @@ func (c *Client) AddNode(ctx context.Context, id, raftAddr, apiAddr string) erro
 	return err
 }
 
-// RemoveNode takes a node out of the cluster for good.
+// StepDown has the leader hand over to another node, for instance before its
+// machine is taken down.
+func (c *Client) StepDown(ctx context.Context) error {
+	_, err := call(ctx, c, 4*attemptTimeout, func(ctx context.Context, api pb.RetsuClient) (*pb.StepDownResponse, error) {
+		return api.StepDown(ctx, &pb.StepDownRequest{})
+	})
+	return err
+}
+
+// RemoveNode takes a node out of the cluster for good. If it leads, it hands
+// over first.
 func (c *Client) RemoveNode(ctx context.Context, id string) error {
 	defer c.rediscover()
 	_, err := call(ctx, c, 4*attemptTimeout, func(ctx context.Context, api pb.RetsuClient) (*pb.RemoveNodeResponse, error) {
