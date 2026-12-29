@@ -188,6 +188,13 @@ cluster over SSH. Its last run, 90 seconds against three machines on two network
 made 17 faults: 30,610 jobs accepted, none lost, none duplicated, and all replicas
 reporting the same totals.
 
+**Damaged files.** A changed byte in the log, its metadata, a snapshot or a payload
+keeps a node from starting, or stops it when it gets there, with a message that says
+which file and what to do. raft-wal alone would hand on a damaged entry as if it were
+good, end the log early at a damaged frame, or forget how the node voted. So entries
+carry checksums, and a small file apart from the log says how far that went and what
+the last vote was.
+
 Testing found three problems in dependencies, all now worked around:
 
 - hashicorp/raft 1.8.0 can deadlock in its replication pipeline, which hung
@@ -203,7 +210,7 @@ acknowledging before commit, and reading the local clock in the state machine. I
 caught each one. A separate randomised test compares a replica with one that is
 repeatedly rebuilt from snapshots.
 
-Not tested: power loss (SIGKILL leaves the page cache intact) and disk corruption.
+Not tested: power loss (SIGKILL leaves the page cache intact).
 
 ## Performance
 

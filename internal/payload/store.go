@@ -253,6 +253,9 @@ func (r Ref) Retain() { r.file.live.Add(int64(r.length)) }
 // Release says that the current state no longer needs the payload.
 func (r Ref) Release() { r.file.live.Add(-int64(r.length)) }
 
+// ErrDamaged means that a payload is not what was written.
+var ErrDamaged = errors.New("the payload is damaged")
+
 // Read returns the payload, or an error if it is not what was written.
 func (r Ref) Read() ([]byte, error) {
 	b := make([]byte, headerSize+int(r.length))
@@ -260,7 +263,7 @@ func (r Ref) Read() ([]byte, error) {
 		return nil, fmt.Errorf("payload file %d at %d: %w", r.file.id, r.offset, err)
 	}
 	if binary.LittleEndian.Uint32(b) != crc32.Checksum(b[4:], castagnoli) || binary.LittleEndian.Uint32(b[4:]) != r.length {
-		return nil, fmt.Errorf("payload file %d is damaged at %d", r.file.id, r.offset)
+		return nil, fmt.Errorf("payload file %d at %d: %w", r.file.id, r.offset, ErrDamaged)
 	}
 	return b[headerSize:], nil
 }

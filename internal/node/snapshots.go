@@ -1,8 +1,12 @@
 package node
 
 import (
+	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
+	"sync/atomic"
 
 	"github.com/hashicorp/raft"
 	pb "github.com/suka712/retsu/api/retsuv1"
@@ -15,6 +19,15 @@ type snapshots struct {
 	*raft.FileSnapshotStore
 	dir  string
 	disk *fsm.Disk // nil if payloads are always in the snapshot
+	fail func(error)
+	bad  atomic.Pointer[damagedError]
+}
+
+func (s *snapshots) damaged() error {
+	if e := s.bad.Load(); e != nil {
+		return *e
+	}
+	return nil
 }
 
 func (s *snapshots) footer(id string) (*pb.SnapshotFooter, error) {
@@ -22,7 +35,17 @@ func (s *snapshots) footer(id string) (*pb.SnapshotFooter, error) {
 }
 
 func (s *snapshots) Open(id string) (*raft.SnapshotMeta, io.ReadCloser, error) {
+	// Raft would fall back on an older snapshot, but the log no longer goes back
+	// that far.
+	if err := s.damaged(); err != nil {
+		return nil, nil, err
+	}
 	meta, rc, err := s.FileSnapshotStore.Open(id)
+	// It may also be gone, replaced by a newer one.
+	if err != nil && !errors.As(err, new(*fs.PathError)) {
+		s.bad.Store(&damagedError{fmt.Sprintf("snapshot %s cannot be read: %v", id, err)})
+		s.fail(s.damaged())
+	}
 	if err != nil || s.disk == nil {
 		return meta, rc, err
 	}

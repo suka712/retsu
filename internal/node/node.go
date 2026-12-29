@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -90,7 +89,7 @@ type Node struct {
 	log     *slog.Logger
 	raft    *raft.Raft
 	fsm     *raftFSM
-	wal     *wal.WAL
+	wal     *logStore
 	snaps   *snapshots
 	failed  chan error
 	mux     *mux
@@ -172,20 +171,29 @@ func Open(cfg Config) (n *Node, err error) {
 	}()
 
 	hlog := hclog.New(&hclog.LoggerOptions{Name: "raft", Level: hclog.Warn, Output: slogWriter{n.log}, DisableTime: true})
-	walDir := filepath.Join(cfg.DataDir, "wal")
-	if err := os.MkdirAll(walDir, 0o700); err != nil {
-		return nil, err
-	}
-	if n.wal, err = wal.Open(walDir, wal.WithLogger(hlog), wal.WithSegmentSize(cfg.SegmentSize)); err != nil {
+	store, err := openLog(cfg.DataDir, cfg.SegmentSize, hlog)
+	if err != nil {
 		return nil, fmt.Errorf("open log: %w", err)
 	}
-	undo = append(undo, func() { n.wal.Close() })
-	store := &failStop{WAL: n.wal, fail: n.fail, stored: n.pace.stored}
-	snaps := &snapshots{dir: cfg.DataDir}
+	store.fail, store.stored = n.fail, n.pace.stored
+	n.wal = store
+	undo = append(undo, func() { store.Close() })
+	snaps := &snapshots{dir: cfg.DataDir, fail: n.fail}
 	if snaps.FileSnapshotStore, err = raft.NewFileSnapshotStoreWithLogger(cfg.DataDir, 2, hlog); err != nil {
 		return nil, fmt.Errorf("open snapshots: %w", err)
 	}
 	n.snaps = snaps
+	metas, err := snaps.List()
+	if err != nil {
+		return nil, fmt.Errorf("list snapshots: %w", err)
+	}
+	var snapshot uint64
+	if len(metas) > 0 {
+		snapshot = metas[0].Index
+	}
+	if err := store.verify(snapshot); err != nil {
+		return nil, err
+	}
 	if n.fsm.MaxVersion >= fsm.SpillVersion {
 		keep, err := snaps.kept()
 		if err != nil {
@@ -196,7 +204,7 @@ func Open(cfg Config) (n *Node, err error) {
 			return nil, fmt.Errorf("open payloads: %w", err)
 		}
 		undo = append(undo, func() { files.Close() })
-		snaps.disk = &fsm.Disk{Store: files, Memory: payloadMemory(cfg.MaxBytes), Kept: snaps.kept, Fail: n.fail}
+		snaps.disk = &fsm.Disk{Store: files, Memory: payloadMemory(cfg.MaxBytes), Kept: snaps.kept, Fail: n.failDisk}
 		n.fsm.Disk = snaps.disk
 	}
 
@@ -227,8 +235,9 @@ func Open(cfg Config) (n *Node, err error) {
 	}
 	n.mux = newMux(stream)
 	tc.Stream = n.mux
-	n.trans = raft.NewNetworkTransportWithConfig(tc)
-	undo = append(undo, func() { n.trans.Close() })
+	trans := raft.NewNetworkTransportWithConfig(tc)
+	n.trans = trans
+	undo = append(undo, func() { trans.Close() })
 
 	leadership := make(chan bool, 16)
 	rc := raft.DefaultConfig()
@@ -261,6 +270,9 @@ func Open(cfg Config) (n *Node, err error) {
 		}
 	}
 	if n.raft, err = raft.NewRaft(rc, n.fsm, store, store, snaps, safeTransport{n.trans}); err != nil {
+		if damaged := snaps.damaged(); damaged != nil {
+			return nil, damaged
+		}
 		return nil, err
 	}
 
@@ -302,7 +314,7 @@ func (n *Node) Kill() error {
 }
 
 // Failed delivers an error if the node can no longer write its log or payloads, or
-// read them. The process must then exit and be restarted; see failStop.
+// read them. The process must then exit and be restarted; see logStore.
 func (n *Node) Failed() <-chan error { return n.failed }
 
 func (n *Node) fail(err error) {
@@ -310,6 +322,13 @@ func (n *Node) fail(err error) {
 	case n.failed <- err:
 	default: // the first is enough
 	}
+}
+
+func (n *Node) failDisk(err error) {
+	if errors.Is(err, payload.ErrDamaged) {
+		err = damagedError{err.Error()}
+	}
+	n.fail(err)
 }
 
 func (n *Node) IsLeader() bool { return n.raft.State() == raft.Leader }
