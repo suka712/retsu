@@ -69,6 +69,7 @@ type Node struct {
 	fsm     *raftFSM
 	wal     *wal.WAL
 	failed  chan error
+	mux     *mux
 	trans   *raft.NetworkTransport
 	batch   *batcher
 	waiters *waiters
@@ -136,16 +137,15 @@ func Open(cfg Config) (n *Node, err error) {
 	}
 
 	tc := &raft.NetworkTransportConfig{
-		MaxPool: 3, Timeout: 10 * time.Second, Logger: hlog, Stream: cfg.Stream,
+		MaxPool: 3, Timeout: 10 * time.Second, Logger: hlog,
 		// 1 turns pipelining off. In raft v1.8.0 a pipeline deadlocks if its
 		// decoder quits, on a rejected append or a newer term, while a send
 		// waits to hand over: replication to that peer stops for good and
 		// shutdown hangs. test/chaos found this.
 		MaxRPCsInFlight: 1,
 	}
-	if cfg.Stream != nil {
-		n.trans = raft.NewNetworkTransportWithConfig(tc)
-	} else {
+	stream := cfg.Stream
+	if stream == nil {
 		adv, err := net.ResolveTCPAddr("tcp", cfg.RaftAddr)
 		if err != nil {
 			return nil, err
@@ -155,14 +155,17 @@ func Open(cfg Config) (n *Node, err error) {
 			listen = cfg.RaftAddr
 		}
 		if cfg.RaftTLS != nil {
-			if tc.Stream, err = listenTLS(listen, adv, cfg.RaftTLS); err != nil {
-				return nil, fmt.Errorf("raft listener: %w", err)
-			}
-			n.trans = raft.NewNetworkTransportWithConfig(tc)
-		} else if n.trans, err = raft.NewTCPTransportWithConfig(listen, adv, tc); err != nil {
+			stream, err = listenTLS(listen, adv, cfg.RaftTLS)
+		} else {
+			stream, err = listenTCP(listen, adv)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("raft listener: %w", err)
 		}
 	}
+	n.mux = newMux(stream)
+	tc.Stream = n.mux
+	n.trans = raft.NewNetworkTransportWithConfig(tc)
 	undo = append(undo, func() { n.trans.Close() })
 
 	leadership := make(chan bool, 16)
