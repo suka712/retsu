@@ -168,8 +168,12 @@ func (f *FSM) applyOp(op *pb.Op) Result {
 	case *pb.Op_RemoveNode:
 		delete(f.nodes, o.RemoveNode)
 		return Result{Msg: &pb.RemoveNodeResponse{}}
+	case *pb.Op_Tick:
+		return Result{} // Advancing the clock was the point.
 	}
-	return Result{} // Tick: advancing the clock was the point.
+	// Written by a newer version. Skipping it would silently diverge from
+	// replicas that know it, so stop here and wait to be upgraded.
+	panic("retsu: the log holds an operation this version does not know; upgrade this node")
 }
 
 func (f *FSM) queue(name string) *queue {

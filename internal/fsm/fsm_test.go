@@ -285,6 +285,21 @@ func TestClockNeverGoesBack(t *testing.T) {
 	}
 }
 
+// An operation added by a later version must stop this node: skipping it would
+// leave this replica different from those that applied it.
+func TestUnknownOperationStops(t *testing.T) {
+	var op pb.Op
+	if err := proto.Unmarshal([]byte{0xba, 0x3e, 0}, &op); err != nil { // field 999, empty
+		t.Fatal(err)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("carried on past an operation it does not know")
+		}
+	}()
+	newH(t).do(&op)
+}
+
 func TestTruncateKeepsValidUTF8(t *testing.T) {
 	s := "x"
 	for len(s) < maxErrorLen+10 {
