@@ -85,6 +85,7 @@ type Node struct {
 	mux     *mux
 	trans   *raft.NetworkTransport
 	batch   *batcher
+	pace    pace
 	waiters *waiters
 	metrics *metrics
 	peers   *peers
@@ -160,7 +161,7 @@ func Open(cfg Config) (n *Node, err error) {
 		return nil, fmt.Errorf("open log: %w", err)
 	}
 	undo = append(undo, func() { n.wal.Close() })
-	store := &failStop{WAL: n.wal, fail: func(err error) { n.failed <- err }}
+	store := &failStop{WAL: n.wal, fail: func(err error) { n.failed <- err }, stored: n.pace.stored}
 	snaps, err := raft.NewFileSnapshotStoreWithLogger(cfg.DataDir, 2, hlog)
 	if err != nil {
 		return nil, fmt.Errorf("open snapshots: %w", err)

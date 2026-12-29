@@ -57,3 +57,29 @@ func TestPipelineReleasesTheSender(t *testing.T) {
 		t.Fatal("the sender is stuck")
 	}
 }
+
+func TestPaceFollowsTheNetwork(t *testing.T) {
+	for _, c := range []struct {
+		what          string
+		commit, store time.Duration
+		want          int
+	}{
+		{"one machine", 2 * time.Millisecond, time.Millisecond, 2},
+		{"one rack, fast disks", 500 * time.Microsecond, 200 * time.Microsecond, 2},
+		{"10 ms apart", 12 * time.Millisecond, time.Millisecond, 12},
+		{"10 ms apart, slow disks", 40 * time.Millisecond, 20 * time.Millisecond, 2},
+		{"another continent", 200 * time.Millisecond, time.Millisecond, maxInFlight},
+	} {
+		var p pace
+		if got := p.inFlight(); got != minInFlight {
+			t.Fatalf("starts at %d", got)
+		}
+		for i := range 100 {
+			p.stored(c.store)
+			p.committed(c.commit + time.Duration(i%10)*c.store) // some had to queue
+		}
+		if got := p.inFlight(); got != c.want {
+			t.Errorf("%s: %d in flight, want %d", c.what, got, c.want)
+		}
+	}
+}

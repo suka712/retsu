@@ -92,9 +92,15 @@ yet after a long outage, when all clocks have moved on, late jobs are due at onc
 cluster of one has only its own clock to go by.
 
 **Batches form by themselves.** An fsync costs the same for one operation as for
-a thousand. While two entries are in flight, arriving operations collect into the
-next one, so batches grow with load and an idle cluster adds no delay. Allowing
-four in flight was 45% slower: the same work became more, smaller fsyncs.
+a thousand. While enough entries are in flight, arriving operations collect into the
+next one, so batches grow with load and an idle cluster adds no delay.
+
+**How many are in flight depends on the network.** Each entry keeps the disk busy for a
+moment and then mostly waits, so the leader allows as many as the time to commit one is
+longer than the time to store it, and measures both as it goes. That comes to two on
+one machine, where always allowing 16 halved the throughput because the same work
+became more, smaller fsyncs. Between nodes 10 ms apart it is about ten, which carries
+28% more than two would with 256 callers.
 
 **Retries are exactly-once within the queue.** Clients number their requests, and
 the replicated state remembers replies until the client confirms them. A retry

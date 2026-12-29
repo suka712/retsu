@@ -24,6 +24,7 @@ var (
 	descVersion = prometheus.NewDesc("retsu_cluster_version", "Version the cluster runs at.", nil, nil)
 	descBytes   = prometheus.NewDesc("retsu_jobs_bytes", "Memory that jobs take up, roughly.", nil, nil)
 	descLimit   = prometheus.NewDesc("retsu_jobs_limit_bytes", "Memory that jobs may take up before enqueues are refused.", nil, nil)
+	descPace    = prometheus.NewDesc("retsu_batches_in_flight_limit", "Batches that the leader would now send without waiting for the first to commit.", nil, nil)
 	descClock   = prometheus.NewDesc("retsu_clock_offset_seconds", "How far this machine's clock is ahead of the time a majority of nodes agree on.", nil, nil)
 	descFires   = prometheus.NewDesc("retsu_schedule_fires_total", "Schedule fires, by outcome.", []string{"schedule", "outcome"}, nil)
 	descNext    = prometheus.NewDesc("retsu_schedule_next_timestamp_seconds", "When the schedule next fires.", []string{"schedule"}, nil)
@@ -101,6 +102,7 @@ func (m *metrics) Collect(ch chan<- prometheus.Metric) {
 		leader = 1
 	}
 	gauge(descLeader, leader)
+	gauge(descPace, float64(m.node.pace.inFlight()))
 	if limit := m.node.maxBytes(); limit > 0 {
 		gauge(descLimit, float64(limit))
 	}

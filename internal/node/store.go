@@ -2,6 +2,7 @@ package node
 
 import (
 	"sync"
+	"time"
 
 	"github.com/hashicorp/raft"
 	wal "github.com/hashicorp/raft-wal"
@@ -15,8 +16,9 @@ import (
 // must be restarted.
 type failStop struct {
 	*wal.WAL
-	once sync.Once
-	fail func(error)
+	once   sync.Once
+	fail   func(error)
+	stored func(time.Duration) // told how long each append took
 }
 
 func (s *failStop) check(err error) error {
@@ -26,8 +28,13 @@ func (s *failStop) check(err error) error {
 	return err
 }
 
-func (s *failStop) StoreLog(l *raft.Log) error        { return s.check(s.WAL.StoreLog(l)) }
-func (s *failStop) StoreLogs(ls []*raft.Log) error    { return s.check(s.WAL.StoreLogs(ls)) }
+func (s *failStop) StoreLog(l *raft.Log) error { return s.check(s.WAL.StoreLog(l)) }
+func (s *failStop) StoreLogs(ls []*raft.Log) error {
+	start := time.Now()
+	err := s.check(s.WAL.StoreLogs(ls))
+	s.stored(time.Since(start))
+	return err
+}
 func (s *failStop) DeleteRange(min, max uint64) error { return s.check(s.WAL.DeleteRange(min, max)) }
 func (s *failStop) Set(k, v []byte) error             { return s.check(s.WAL.Set(k, v)) }
 func (s *failStop) SetUint64(k []byte, v uint64) error {

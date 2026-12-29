@@ -13,12 +13,6 @@ import (
 const (
 	maxBatchOps   = 2048
 	maxBatchBytes = 512 << 10
-	// pipelineDepth is how many batches may be on their way through Raft at
-	// once. While all are busy, new operations gather into the next batch, so
-	// batches grow with load and nothing waits on an artificial delay. One would
-	// leave Raft idle between batches; more than two splits the same work into
-	// smaller batches that queue for the disk (4 was 45% slower).
-	pipelineDepth = 2
 )
 
 type proposal struct {
@@ -30,11 +24,14 @@ type proposal struct {
 }
 
 // batcher folds concurrent operations into shared Raft log entries. An fsync
-// and a round trip cost the same for one operation as for a thousand.
+// and a round trip cost the same for one operation as for a thousand. While as
+// many batches are in flight as pace allows, new operations gather into the next
+// one, so batches grow with load and nothing waits on an artificial delay.
 type batcher struct {
-	n     *Node
-	in    chan *proposal
-	slots chan struct{}
+	n        *Node
+	in       chan *proposal
+	inFlight atomic.Int64
+	freed    chan struct{} // tells run that a batch is done
 	// adding is the memory that jobs on their way through the log will take up.
 	adding atomic.Int64
 	// stopped is closed when run returns; proposals still queued then will
@@ -45,7 +42,7 @@ type batcher struct {
 func newBatcher(n *Node) *batcher {
 	return &batcher{
 		n: n, in: make(chan *proposal, maxBatchOps),
-		slots: make(chan struct{}, pipelineDepth), stopped: make(chan struct{}),
+		freed: make(chan struct{}, 1), stopped: make(chan struct{}),
 	}
 }
 
@@ -73,8 +70,8 @@ func (b *batcher) run(ctx context.Context) {
 			bytes += p.size
 			full = len(batch) == maxBatchOps
 		}
-		// Gather until a pipeline slot frees up...
-		for acquired := false; !acquired; {
+		// Gather until there is room for another batch in flight...
+		for b.inFlight.Load() >= int64(b.n.pace.inFlight()) {
 			in := b.in
 			if full {
 				in = nil
@@ -82,8 +79,7 @@ func (b *batcher) run(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
-			case b.slots <- struct{}{}:
-				acquired = true
+			case <-b.freed:
 			case p := <-in:
 				add(p)
 			}
@@ -98,7 +94,17 @@ func (b *batcher) run(ctx context.Context) {
 			}
 			break
 		}
+		b.inFlight.Add(1)
 		b.submit(ctx, batch)
+	}
+}
+
+// done makes room for another batch.
+func (b *batcher) done() {
+	b.inFlight.Add(-1)
+	select {
+	case b.freed <- struct{}{}:
+	default:
 	}
 }
 
@@ -113,7 +119,7 @@ func (b *batcher) submit(ctx context.Context, batch []*proposal) {
 			b.adding.Add(-p.adds)
 			p.done <- fsm.Result{Err: err}
 		}
-		<-b.slots
+		b.done()
 	}
 	data, err := proto.Marshal(cmd)
 	if err != nil {
@@ -128,12 +134,14 @@ func (b *batcher) submit(ctx context.Context, batch []*proposal) {
 			fail(b.n.raftError(err))
 			return
 		}
-		b.n.metrics.commit.Observe(time.Since(start).Seconds())
+		took := time.Since(start)
+		b.n.pace.committed(took)
+		b.n.metrics.commit.Observe(took.Seconds())
 		for i, r := range future.Response().([]fsm.Result) {
 			b.adding.Add(-batch[i].adds)
 			batch[i].done <- r
 		}
-		<-b.slots
+		b.done()
 	}()
 }
 
