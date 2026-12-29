@@ -2,21 +2,16 @@ package node
 
 import (
 	"context"
-	"net"
 	"testing"
 	"time"
 
 	pb "github.com/suka712/retsu/api/retsuv1"
+	"github.com/suka712/retsu/test/ports"
 )
 
 func TestFailedLogWriteIsReported(t *testing.T) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	l.Close()
-	n, err := Open(Config{ID: "n1", DataDir: t.TempDir(), RaftAddr: addr, APIAddr: "x",
+	addr := ports.Addr(t)
+	n, err := open(Config{ID: "n1", DataDir: t.TempDir(), RaftAddr: addr, APIAddr: "x",
 		Peers: []Peer{{"n1", addr, "x"}}, ElectionTimeout: 100 * time.Millisecond, SegmentSize: 1 << 20})
 	if err != nil {
 		t.Fatal(err)

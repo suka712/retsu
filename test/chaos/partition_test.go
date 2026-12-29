@@ -13,6 +13,7 @@ import (
 	"github.com/suka712/retsu/internal/fsm"
 	"github.com/suka712/retsu/internal/node"
 	"github.com/suka712/retsu/internal/server"
+	"github.com/suka712/retsu/test/ports"
 	"google.golang.org/grpc"
 )
 
@@ -55,14 +56,11 @@ func startClusterOn(t testing.TB, wire *network, size int, tune func(i int, cfg 
 	var listeners []net.Listener
 	for i := range size {
 		id := fmt.Sprint("n", i+1)
-		s, err := c.net.listen(id, "127.0.0.1:0")
+		s, err := c.net.listen(id, ports.Addr(c.t))
 		if err != nil {
 			t.Fatal(err)
 		}
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
+		l := ports.Listen(t)
 		streams, listeners = append(streams, s), append(listeners, l)
 		peers = append(peers, node.Peer{ID: id, RaftAddr: s.Addr().String(), APIAddr: l.Addr().String()})
 	}
@@ -94,14 +92,11 @@ func startClusterOn(t testing.TB, wire *network, size int, tune func(i int, cfg 
 // join starts a node that is waiting to be added to the cluster.
 func (c *cluster) join(id string, tune func(*node.Config)) *member {
 	c.t.Helper()
-	s, err := c.net.listen(id, "127.0.0.1:0")
+	s, err := c.net.listen(id, ports.Addr(c.t))
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		c.t.Fatal(err)
-	}
+	l := ports.Listen(c.t)
 	m := &member{cfg: c.members[0].cfg}
 	m.cfg.ID, m.cfg.DataDir, m.cfg.Peers = id, c.t.TempDir(), nil
 	m.cfg.RaftAddr, m.cfg.APIAddr = s.Addr().String(), l.Addr().String()
@@ -138,7 +133,7 @@ func (c *cluster) restart(m *member) {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	l, err := net.Listen("tcp", m.cfg.APIAddr)
+	l, err := ports.Again(m.cfg.APIAddr)
 	if err != nil {
 		c.t.Fatal(err)
 	}

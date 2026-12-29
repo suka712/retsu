@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/suka712/retsu/internal/fsm"
+	"github.com/suka712/retsu/test/ports"
 )
 
 type proc struct {
@@ -66,10 +67,7 @@ func startBinary(t *testing.T, bin string, size int, prepare func(id, dir string
 	// Reserve ports together, so none is handed out twice.
 	var ls []net.Listener
 	port := func() string {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
+		l := ports.Listen(t)
 		ls = append(ls, l)
 		return l.Addr().String()
 	}

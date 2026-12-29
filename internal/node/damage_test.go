@@ -94,7 +94,7 @@ func TestDamageIsNoticed(t *testing.T) {
 			n.Kill()
 			c.change(t, cfg.DataDir)
 
-			n, err := Open(cfg)
+			n, err := open(cfg)
 			if err == nil {
 				defer n.Kill()
 				eventually(t, "a leader or a failure", func() bool {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/raft"
+	"github.com/suka712/retsu/test/ports"
 )
 
 type link struct{ from, to string }
@@ -70,7 +71,7 @@ type streamLayer struct {
 }
 
 func (n *network) listen(id, addr string) (*streamLayer, error) {
-	l, err := net.Listen("tcp", addr)
+	l, err := ports.Again(addr)
 	if err != nil {
 		return nil, err
 	}

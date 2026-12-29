@@ -2,23 +2,31 @@ package node
 
 import (
 	"context"
-	"net"
+	"errors"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	pb "github.com/suka712/retsu/api/retsuv1"
+	"github.com/suka712/retsu/test/ports"
 )
+
+// open is Open, except that it waits for a port that was in use until just now. See
+// ports.Again.
+func open(cfg Config) (*Node, error) {
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		n, err := Open(cfg)
+		if !errors.Is(err, syscall.EADDRINUSE) || time.Now().After(deadline) {
+			return n, err
+		}
+	}
+}
 
 // openOne starts a cluster of one and waits until it leads.
 func openOne(t *testing.T, set ...func(*Config)) *Node {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	l.Close()
+	addr := ports.Addr(t)
 	cfg := Config{
 		ID: "n1", DataDir: t.TempDir(), RaftAddr: addr, SegmentSize: 1 << 20,
 		Peers: []Peer{{ID: "n1", RaftAddr: addr}}, ElectionTimeout: 100 * time.Millisecond,
@@ -26,7 +34,7 @@ func openOne(t *testing.T, set ...func(*Config)) *Node {
 	for _, f := range set {
 		f(&cfg)
 	}
-	n, err := Open(cfg)
+	n, err := open(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +180,7 @@ func TestStopWhileBecomingLeader(t *testing.T) {
 			n := openOne(t)
 			cfg := n.cfg
 			n.Kill()
-			n, err := Open(cfg)
+			n, err := open(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}

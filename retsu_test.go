@@ -21,20 +21,12 @@ import (
 	pb "github.com/suka712/retsu/api/retsuv1"
 	"github.com/suka712/retsu/internal/node"
 	"github.com/suka712/retsu/internal/server"
+	"github.com/suka712/retsu/test/ports"
 )
-
-func freeAddr(t testing.TB) string {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().String()
-}
 
 // startNode runs a node with its API; peers nil makes it a cluster of one.
 func startNode(t testing.TB, id string, tokens server.Tokens, peers []node.Peer, join bool) (*node.Node, node.Peer) {
-	self := node.Peer{ID: id, RaftAddr: freeAddr(t), APIAddr: freeAddr(t)}
+	self := node.Peer{ID: id, RaftAddr: ports.Addr(t), APIAddr: ports.Addr(t)}
 	for _, p := range peers {
 		if p.ID == id {
 			self = p
