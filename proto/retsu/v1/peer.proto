@@ -21,4 +21,6 @@ message HelloResponse {
   int64 clock_ns = 3;
   // How much memory it allows jobs to take up; 0 is unlimited.
   int64 max_bytes = 4;
+  // How much of the log it has applied.
+  uint64 applied_index = 5;
 }

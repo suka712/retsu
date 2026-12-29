@@ -218,8 +218,9 @@ node that cannot write its log exits on purpose; once there is space it restarts
 with nothing lost.
 
 To add a node later, start it with `-join`, then run
-`retsu cluster -add n4=10.0.0.4:7100/10.0.0.4:7000`. To retire one, stop it and
-run `retsu cluster -remove n4`.
+`retsu cluster -add n4=10.0.0.4:7100/10.0.0.4:7000`. It gets no vote until it has
+caught up, so it is safe to add one while another is down; `retsu cluster` shows it as
+joining until then. To retire one, stop it and run `retsu cluster -remove n4`.
 
 **Upgrading.** Replace nodes one at a time, as `scripts/deploy.sh` does. Nodes tell
 each other which version they can run, and the cluster moves to a new one only when

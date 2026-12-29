@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -407,6 +408,10 @@ func TestGrowAndShrink(t *testing.T) {
 		b, _ := nodes[1].FSM().Hash()
 		d, _ := nodes[2].FSM().Hash()
 		return a == b && b == d
+	})
+	eventually(t, "new nodes get their votes", func() bool {
+		st, err := c.Cluster(ctx)
+		return err == nil && !slices.ContainsFunc(st.Nodes, func(n *pb.Node) bool { return !n.Voter })
 	})
 	if _, err := c.Enqueue(ctx, retsu.Job{Queue: "q"}); err != nil { // learns of n2 and n3
 		t.Fatal(err)

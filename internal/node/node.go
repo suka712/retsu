@@ -373,43 +373,6 @@ func (n *Node) apiAddr(id raft.ServerID) string {
 	return ""
 }
 
-func (n *Node) AddNode(ctx context.Context, p *pb.Node) error {
-	if !n.IsLeader() {
-		return n.NotLeader()
-	}
-	n.membership.Lock()
-	defer n.membership.Unlock()
-	if runs := n.fsm.Version(); runs > 0 {
-		h, err := n.peers.askStranger(ctx, p.RaftAddr)
-		switch {
-		case err != nil:
-			return fmt.Errorf("no answer from %s at %s; is it running, and as new as the rest? %w", p.Id, p.RaftAddr, err)
-		case h.Id != p.Id:
-			return fmt.Errorf("the node at %s is %s, not %s", p.RaftAddr, h.Id, p.Id)
-		case h.Version < runs:
-			return fmt.Errorf("the cluster runs at version %d and %s supports only %d; upgrade it first", runs, p.Id, h.Version)
-		case h.MaxBytes > 0 && h.MaxBytes < n.fsm.Bytes():
-			return fmt.Errorf("%s allows jobs %d MiB of memory, but they already take up %d MiB", p.Id, h.MaxBytes>>20, n.fsm.Bytes()>>20)
-		}
-	}
-	if err := n.raft.AddVoter(raft.ServerID(p.Id), raft.ServerAddress(p.RaftAddr), 0, 10*time.Second).Error(); err != nil {
-		return n.raftError(err)
-	}
-	_, err := n.Propose(ctx, &pb.Op{Op: &pb.Op_PutNode{PutNode: p}})
-	return err
-}
-
-func (n *Node) RemoveNode(ctx context.Context, id string) error {
-	if id == n.cfg.ID {
-		return errors.New("a leader cannot remove itself; stop it first and ask its successor")
-	}
-	if err := n.raft.RemoveServer(raft.ServerID(id), 0, 10*time.Second).Error(); err != nil {
-		return n.raftError(err)
-	}
-	_, err := n.Propose(ctx, &pb.Op{Op: &pb.Op_RemoveNode{RemoveNode: id}})
-	return err
-}
-
 // NotLeaderError means the request was not applied and belongs elsewhere.
 type NotLeaderError struct{ LeaderAPIAddr string }
 

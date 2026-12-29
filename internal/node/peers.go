@@ -36,6 +36,11 @@ type answer struct {
 	*pb.HelloResponse
 	at    time.Time
 	ahead time.Duration // its clock, less our elapsed time
+	// commit is how much of the log was known to be committed when we asked, and
+	// current whether the node had by then applied all that was committed when
+	// we asked the time before. A node that is still catching up has not.
+	commit  uint64
+	current bool
 }
 
 func (a answer) fresh() bool { return a.HelloResponse != nil && time.Since(a.at) < peerFresh }
@@ -58,7 +63,7 @@ func (p *peers) run(ctx context.Context) {
 				continue
 			}
 			wg.Go(func() {
-				asked := p.n.clock.elapsed()
+				asked, commit := p.n.clock.elapsed(), p.n.raft.CommitIndex()
 				r, err := p.ask(ctx, string(s.Address))
 				answered := p.n.clock.elapsed()
 				if err != nil {
@@ -67,8 +72,13 @@ func (p *peers) run(ctx context.Context) {
 				}
 				p.mu.Lock()
 				defer p.mu.Unlock()
-				// It read its clock about half way between.
-				p.known[s.ID] = answer{r, time.Now(), time.Duration(r.ClockNs) - (asked+answered)/2}
+				last := p.known[s.ID]
+				p.known[s.ID] = answer{
+					HelloResponse: r, at: time.Now(),
+					// It read its clock about half way between.
+					ahead:  time.Duration(r.ClockNs) - (asked+answered)/2,
+					commit: commit, current: last.fresh() && r.AppliedIndex >= last.commit,
+				}
 			})
 		}
 		wg.Wait()
@@ -209,7 +219,10 @@ func (s peerServer) Hello(context.Context, *pb.HelloRequest) (*pb.HelloResponse,
 }
 
 func (n *Node) hello() *pb.HelloResponse {
-	return &pb.HelloResponse{Id: n.cfg.ID, Version: n.fsm.MaxVersion, ClockNs: n.cfg.Now().UnixNano(), MaxBytes: n.cfg.MaxBytes}
+	return &pb.HelloResponse{
+		Id: n.cfg.ID, Version: n.fsm.MaxVersion, ClockNs: n.cfg.Now().UnixNano(),
+		MaxBytes: n.cfg.MaxBytes, AppliedIndex: n.raft.AppliedIndex(),
+	}
 }
 
 func (n *Node) members() []raft.Server {

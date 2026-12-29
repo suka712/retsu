@@ -125,7 +125,8 @@ func (c *Client) Cluster(ctx context.Context) (*pb.ClusterStatusResponse, error)
 	})
 }
 
-// AddNode admits a running, empty node to the cluster as a voter.
+// AddNode admits a running, empty node to the cluster. The node starts to receive
+// the cluster's state, and votes once it has caught up; Cluster shows when.
 func (c *Client) AddNode(ctx context.Context, id, raftAddr, apiAddr string) error {
 	defer c.rediscover()
 	_, err := call(ctx, c, 4*attemptTimeout, func(ctx context.Context, api pb.RetsuClient) (*pb.AddNodeResponse, error) {

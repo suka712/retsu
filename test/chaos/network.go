@@ -22,12 +22,13 @@ type link struct{ from, to string }
 type network struct {
 	mu    sync.Mutex
 	cut   map[link]bool
+	rate  map[string]int    // bytes a second that a node can receive on a connection
 	addrs map[string]string // address to node id
 	conns map[*conn]struct{}
 }
 
 func newNetwork() *network {
-	return &network{cut: map[link]bool{}, addrs: map[string]string{}, conns: map[*conn]struct{}{}}
+	return &network{cut: map[link]bool{}, rate: map[string]int{}, addrs: map[string]string{}, conns: map[*conn]struct{}{}}
 }
 
 func (n *network) isCut(from, to string) bool {
@@ -51,6 +52,13 @@ func (n *network) heal() {
 			c.Conn.Close()
 		}
 	}
+}
+
+// slow limits how fast a node receives. 0 lifts the limit.
+func (n *network) slow(id string, rate int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.rate[id] = rate
 }
 
 type streamLayer struct {
@@ -125,6 +133,12 @@ func (c *conn) Write(p []byte) (int, error) {
 	if c.lossy.Load() || c.n.isCut(c.self, c.peer) {
 		c.lossy.Store(true)
 		return len(p), nil
+	}
+	c.n.mu.Lock()
+	rate := c.n.rate[c.peer]
+	c.n.mu.Unlock()
+	if rate > 0 {
+		time.Sleep(time.Duration(len(p)) * time.Second / time.Duration(rate))
 	}
 	return c.Conn.Write(p)
 }

@@ -335,7 +335,11 @@ func cluster(ctx context.Context, fs *flag.FlagSet, args []string) error {
 			if err != nil {
 				return err
 			}
-			return c.AddNode(ctx, p.ID, p.RaftAddr, p.APIAddr)
+			if err := c.AddNode(ctx, p.ID, p.RaftAddr, p.APIAddr); err != nil {
+				return err
+			}
+			fmt.Println(p.ID, "is joining; it votes once it has caught up, which 'retsu cluster' will show")
+			return nil
 		}
 		if *remove != "" {
 			return c.RemoveNode(ctx, *remove)
@@ -351,6 +355,8 @@ func cluster(ctx context.Context, fs *flag.FlagSet, args []string) error {
 			role := "follower"
 			if n.Leader {
 				role = "leader"
+			} else if !n.Voter {
+				role = "joining"
 			}
 			row(n.Id, n.RaftAddr, n.ApiAddr, role, fmt.Sprint("version ", n.Version))
 		}

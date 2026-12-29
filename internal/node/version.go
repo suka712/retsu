@@ -59,11 +59,8 @@ func (n *Node) supported() uint32 {
 // raiseVersion moves the cluster to the newest version it can run. It never
 // goes back: from then on the log may hold operations that need it.
 func (n *Node) raiseVersion(ctx context.Context) {
-	// So that no older node is admitted in between. If one is being admitted
-	// now, try again later rather than hold up the leader's other work.
-	if !n.membership.TryLock() {
-		return
-	}
+	// So that no older node is admitted in between.
+	n.membership.Lock()
 	defer n.membership.Unlock()
 	runs, can := n.fsm.Version(), n.supported()
 	if can <= runs {
