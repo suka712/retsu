@@ -7,6 +7,7 @@ package fsm
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -42,7 +43,12 @@ type Result struct {
 type schedule struct{ *pb.Schedule }
 
 type FSM struct {
+	// MaxVersion is the newest cluster version to accept. Tests lower it to
+	// stand in for an older build.
+	MaxVersion uint32
+
 	mu        sync.RWMutex
+	version   uint32
 	now       int64
 	nextID    uint64
 	nextToken uint64
@@ -64,13 +70,13 @@ type FSM struct {
 // command for each queue it changed that has jobs to lease. It runs on the
 // apply goroutine and must not block.
 func New(onReady func(queue string, available int)) *FSM {
-	f := &FSM{onReady: onReady}
+	f := &FSM{MaxVersion: Version, onReady: onReady}
 	f.reset()
 	return f
 }
 
 func (f *FSM) reset() {
-	f.now, f.nextID, f.nextToken = 0, 1, 1
+	f.version, f.now, f.nextID, f.nextToken = 0, 0, 1, 1
 	f.jobs = map[uint64]*job{}
 	f.queues = map[string]*queue{}
 	f.schedules = map[string]schedule{}
@@ -101,6 +107,12 @@ func (f *FSM) ApplyCommand(cmd *pb.Command) []Result {
 		n    int
 	}
 	var wakes []wake
+
+	if cmd.Version > f.MaxVersion {
+		// Skipping what a newer version wrote would silently diverge from
+		// replicas that know it, so stop here and wait to be upgraded.
+		panic(fmt.Sprintf("retsu: the log needs version %d and this node supports %d; upgrade it", cmd.Version, f.MaxVersion))
+	}
 
 	f.mu.Lock()
 	// A new leader's clock may trail the old one's; time never goes back.
@@ -168,12 +180,14 @@ func (f *FSM) applyOp(op *pb.Op) Result {
 	case *pb.Op_RemoveNode:
 		delete(f.nodes, o.RemoveNode)
 		return Result{Msg: &pb.RemoveNodeResponse{}}
+	case *pb.Op_SetVersion:
+		f.version = max(f.version, o.SetVersion)
+		return Result{}
 	case *pb.Op_Tick:
 		return Result{} // Advancing the clock was the point.
 	}
-	// Written by a newer version. Skipping it would silently diverge from
-	// replicas that know it, so stop here and wait to be upgraded.
-	panic("retsu: the log holds an operation this version does not know; upgrade this node")
+	// As above, had the leader failed to say which version this needs.
+	panic("retsu: the log holds an operation this node does not know; upgrade it")
 }
 
 func (f *FSM) queue(name string) *queue {

@@ -11,6 +11,8 @@ option go_package = "github.com/suka712/retsu/api/retsuv1;retsuv1";
 message Command {
   int64 now_ms = 1;
   repeated Op ops = 2;
+  // The cluster version these operations need. A node that is older stops.
+  uint32 version = 3;
 }
 
 message Op {
@@ -29,6 +31,8 @@ message Op {
     Tick tick = 11;
     Node put_node = 12;
     string remove_node = 13;
+    // Raises the cluster version, once every node can run it.
+    uint32 set_version = 14;
   }
 }
 
@@ -61,6 +65,7 @@ message SnapshotHeader {
   int64 now_ms = 1;
   uint64 next_id = 2;
   uint64 next_token = 3;
+  uint32 version = 4;
 }
 
 message SnapshotUnique {

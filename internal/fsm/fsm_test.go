@@ -292,12 +292,45 @@ func TestUnknownOperationStops(t *testing.T) {
 	if err := proto.Unmarshal([]byte{0xba, 0x3e, 0}, &op); err != nil { // field 999, empty
 		t.Fatal(err)
 	}
+	mustStop(t, func() { newH(t).do(&op) })
+}
+
+func mustStop(t *testing.T, f func()) {
+	t.Helper()
 	defer func() {
 		if recover() == nil {
-			t.Fatal("carried on past an operation it does not know")
+			t.Fatal("carried on past something it does not know")
 		}
 	}()
-	newH(t).do(&op)
+	f()
+}
+
+func TestOldNodeStopsAtNewerVersion(t *testing.T) {
+	h := newH(t)
+	h.f.MaxVersion = 1
+	h.f.ApplyCommand(&pb.Command{Version: 1, Ops: []*pb.Op{{Op: &pb.Op_SetVersion{SetVersion: 1}}}})
+	if v := h.f.Version(); v != 1 {
+		t.Fatalf("runs at %d, want 1", v)
+	}
+	mustStop(t, func() { h.f.ApplyCommand(&pb.Command{Version: 2}) })
+}
+
+func TestOldNodeRefusesNewerSnapshot(t *testing.T) {
+	h := newH(t)
+	h.do(&pb.Op{Op: &pb.Op_SetVersion{SetVersion: 1}})
+	s, _ := h.f.Snapshot()
+	var buf bytes.Buffer
+	if err := s.(*snapshot).write(&buf); err != nil {
+		t.Fatal(err)
+	}
+	old, same := New(nil), New(nil)
+	old.MaxVersion = 0
+	if err := old.Restore(io.NopCloser(bytes.NewReader(buf.Bytes()))); err == nil {
+		t.Error("restored a snapshot from a newer version")
+	}
+	if err := same.Restore(io.NopCloser(&buf)); err != nil || same.Version() != 1 {
+		t.Errorf("restored version %d, %v", same.Version(), err)
+	}
 }
 
 func TestTruncateKeepsValidUTF8(t *testing.T) {
@@ -428,6 +461,8 @@ func randomOp(r *rand.Rand, now int64, held *[]*pb.LeasedJob) *pb.Op {
 			NextMs: r.Int64N(5), SkipIfRunning: r.IntN(2) == 0, Job: newJob()}}}
 	case x < 97:
 		return &pb.Op{Op: &pb.Op_Fire{Fire: &pb.FireSchedule{Name: fmt.Sprint(r.IntN(2)), AtMs: r.Int64N(5), NextMs: r.Int64N(5)}}}
+	case x < 98:
+		return &pb.Op{Op: &pb.Op_SetVersion{SetVersion: r.Uint32N(Version + 1)}}
 	}
 	return &pb.Op{Op: &pb.Op_Tick{}}
 }

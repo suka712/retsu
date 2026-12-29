@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package retsu.v1;
+
+option go_package = "github.com/suka712/retsu/api/retsuv1;retsuv1";
+
+// Peer is how nodes talk to each other outside Raft. It is served on the Raft
+// port, not to clients.
+service Peer {
+  rpc Hello(HelloRequest) returns (HelloResponse);
+}
+
+message HelloRequest {}
+
+// HelloResponse is what a node says about itself.
+message HelloResponse {
+  string id = 1;
+  // The newest cluster version this node can run.
+  uint32 version = 2;
+}

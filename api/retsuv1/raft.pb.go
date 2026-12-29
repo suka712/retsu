@@ -24,9 +24,11 @@ const (
 // Command is one Raft log entry: a batch of operations that share a timestamp
 // chosen by the leader. State machines never read a clock of their own.
 type Command struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NowMs         int64                  `protobuf:"varint,1,opt,name=now_ms,json=nowMs,proto3" json:"now_ms,omitempty"`
-	Ops           []*Op                  `protobuf:"bytes,2,rep,name=ops,proto3" json:"ops,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	NowMs int64                  `protobuf:"varint,1,opt,name=now_ms,json=nowMs,proto3" json:"now_ms,omitempty"`
+	Ops   []*Op                  `protobuf:"bytes,2,rep,name=ops,proto3" json:"ops,omitempty"`
+	// The cluster version these operations need. A node that is older stops.
+	Version       uint32 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -75,6 +77,13 @@ func (x *Command) GetOps() []*Op {
 	return nil
 }
 
+func (x *Command) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
 type Op struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Op:
@@ -92,6 +101,7 @@ type Op struct {
 	//	*Op_Tick
 	//	*Op_PutNode
 	//	*Op_RemoveNode
+	//	*Op_SetVersion
 	Op            isOp_Op `protobuf_oneof:"op"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -251,6 +261,15 @@ func (x *Op) GetRemoveNode() string {
 	return ""
 }
 
+func (x *Op) GetSetVersion() uint32 {
+	if x != nil {
+		if x, ok := x.Op.(*Op_SetVersion); ok {
+			return x.SetVersion
+		}
+	}
+	return 0
+}
+
 type isOp_Op interface {
 	isOp_Op()
 }
@@ -308,6 +327,11 @@ type Op_RemoveNode struct {
 	RemoveNode string `protobuf:"bytes,13,opt,name=remove_node,json=removeNode,proto3,oneof"`
 }
 
+type Op_SetVersion struct {
+	// Raises the cluster version, once every node can run it.
+	SetVersion uint32 `protobuf:"varint,14,opt,name=set_version,json=setVersion,proto3,oneof"`
+}
+
 func (*Op_Enqueue) isOp_Op() {}
 
 func (*Op_Lease) isOp_Op() {}
@@ -333,6 +357,8 @@ func (*Op_Tick) isOp_Op() {}
 func (*Op_PutNode) isOp_Op() {}
 
 func (*Op_RemoveNode) isOp_Op() {}
+
+func (*Op_SetVersion) isOp_Op() {}
 
 // Tick only advances the clock, which runs any timers that came due.
 type Tick struct {
@@ -617,6 +643,7 @@ type SnapshotHeader struct {
 	NowMs         int64                  `protobuf:"varint,1,opt,name=now_ms,json=nowMs,proto3" json:"now_ms,omitempty"`
 	NextId        uint64                 `protobuf:"varint,2,opt,name=next_id,json=nextId,proto3" json:"next_id,omitempty"`
 	NextToken     uint64                 `protobuf:"varint,3,opt,name=next_token,json=nextToken,proto3" json:"next_token,omitempty"`
+	Version       uint32                 `protobuf:"varint,4,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -668,6 +695,13 @@ func (x *SnapshotHeader) GetNextId() uint64 {
 func (x *SnapshotHeader) GetNextToken() uint64 {
 	if x != nil {
 		return x.NextToken
+	}
+	return 0
+}
+
+func (x *SnapshotHeader) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
 	}
 	return 0
 }
@@ -902,10 +936,11 @@ var File_retsu_v1_raft_proto protoreflect.FileDescriptor
 
 const file_retsu_v1_raft_proto_rawDesc = "" +
 	"\n" +
-	"\x13retsu/v1/raft.proto\x12\bretsu.v1\x1a\x14retsu/v1/retsu.proto\"@\n" +
+	"\x13retsu/v1/raft.proto\x12\bretsu.v1\x1a\x14retsu/v1/retsu.proto\"Z\n" +
 	"\aCommand\x12\x15\n" +
 	"\x06now_ms\x18\x01 \x01(\x03R\x05nowMs\x12\x1e\n" +
-	"\x03ops\x18\x02 \x03(\v2\f.retsu.v1.OpR\x03ops\"\xb0\x05\n" +
+	"\x03ops\x18\x02 \x03(\v2\f.retsu.v1.OpR\x03ops\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\rR\aversion\"\xd3\x05\n" +
 	"\x02Op\x124\n" +
 	"\aenqueue\x18\x01 \x01(\v2\x18.retsu.v1.EnqueueRequestH\x00R\aenqueue\x12.\n" +
 	"\x05lease\x18\x02 \x01(\v2\x16.retsu.v1.LeaseRequestH\x00R\x05lease\x121\n" +
@@ -922,7 +957,9 @@ const file_retsu_v1_raft_proto_rawDesc = "" +
 	"\x04tick\x18\v \x01(\v2\x0e.retsu.v1.TickH\x00R\x04tick\x12+\n" +
 	"\bput_node\x18\f \x01(\v2\x0e.retsu.v1.NodeH\x00R\aputNode\x12!\n" +
 	"\vremove_node\x18\r \x01(\tH\x00R\n" +
-	"removeNodeB\x04\n" +
+	"removeNode\x12!\n" +
+	"\vset_version\x18\x0e \x01(\rH\x00R\n" +
+	"setVersionB\x04\n" +
 	"\x02op\"\x06\n" +
 	"\x04Tick\"P\n" +
 	"\fFireSchedule\x12\x12\n" +
@@ -938,12 +975,13 @@ const file_retsu_v1_raft_proto_rawDesc = "" +
 	"\x04node\x18\x06 \x01(\v2\x0e.retsu.v1.NodeH\x00R\x04node\x122\n" +
 	"\x06unique\x18\a \x01(\v2\x18.retsu.v1.SnapshotUniqueH\x00R\x06unique\x12\x1d\n" +
 	"\tend_count\x18\b \x01(\x04H\x00R\bendCountB\b\n" +
-	"\x06record\"_\n" +
+	"\x06record\"y\n" +
 	"\x0eSnapshotHeader\x12\x15\n" +
 	"\x06now_ms\x18\x01 \x01(\x03R\x05nowMs\x12\x17\n" +
 	"\anext_id\x18\x02 \x01(\x04R\x06nextId\x12\x1d\n" +
 	"\n" +
-	"next_token\x18\x03 \x01(\x04R\tnextToken\"j\n" +
+	"next_token\x18\x03 \x01(\x04R\tnextToken\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\rR\aversion\"j\n" +
 	"\x0eSnapshotUnique\x12\x14\n" +
 	"\x05queue\x18\x01 \x01(\tR\x05queue\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x15\n" +
@@ -1049,6 +1087,7 @@ func file_retsu_v1_raft_proto_init() {
 		(*Op_Tick)(nil),
 		(*Op_PutNode)(nil),
 		(*Op_RemoveNode)(nil),
+		(*Op_SetVersion)(nil),
 	}
 	file_retsu_v1_raft_proto_msgTypes[4].OneofWrappers = []any{
 		(*SnapshotRecord_Header)(nil),

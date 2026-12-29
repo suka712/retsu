@@ -268,6 +268,8 @@ message Node {
   string api_addr = 3;
   bool leader = 4;
   bool voter = 5;
+  // The newest cluster version the node can run; 0 if it has not said.
+  uint32 version = 6;
 }
 
 message ClusterStatusRequest {}
@@ -280,6 +282,8 @@ message ClusterStatusResponse {
   uint64 commit_index = 5;
   uint64 applied_index = 6;
   repeated Node nodes = 7;
+  // The version the cluster runs at: what every member supports.
+  uint32 version = 8;
 }
 
 message AddNodeRequest {

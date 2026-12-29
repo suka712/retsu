@@ -30,7 +30,7 @@ func (f *FSM) Snapshot() (raft.FSMSnapshot, error) {
 	add := func(r *pb.SnapshotRecord) { s.small = append(s.small, r) }
 
 	add(&pb.SnapshotRecord{Record: &pb.SnapshotRecord_Header{Header: &pb.SnapshotHeader{
-		NowMs: f.now, NextId: f.nextID, NextToken: f.nextToken}}})
+		Version: f.version, NowMs: f.now, NextId: f.nextID, NextToken: f.nextToken}}})
 
 	var rest []*job
 	for _, name := range slices.Sorted(maps.Keys(f.queues)) {
@@ -123,6 +123,7 @@ func (s *snapshot) write(w io.Writer) error {
 func (f *FSM) Restore(rc io.ReadCloser) error {
 	defer rc.Close()
 	fresh := New(nil)
+	fresh.MaxVersion = f.MaxVersion
 	r := bufio.NewReaderSize(rc, 1<<20)
 	opts := protodelim.UnmarshalOptions{MaxSize: -1}
 	for n := uint64(0); ; n++ {
@@ -154,7 +155,7 @@ func (f *FSM) Restore(rc io.ReadCloser) error {
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.now, f.nextID, f.nextToken = fresh.now, fresh.nextID, fresh.nextToken
+	f.version, f.now, f.nextID, f.nextToken = fresh.version, fresh.now, fresh.nextID, fresh.nextToken
 	f.jobs, f.queues, f.schedules = fresh.jobs, fresh.queues, fresh.schedules
 	f.sessions, f.nodes = fresh.sessions, fresh.nodes
 	f.jobTimers, f.uniqTimers, f.sessionTimers = fresh.jobTimers, fresh.uniqTimers, fresh.sessionTimers
@@ -165,7 +166,10 @@ func (f *FSM) Restore(rc io.ReadCloser) error {
 func (f *FSM) load(rec *pb.SnapshotRecord) error {
 	switch r := rec.Record.(type) {
 	case *pb.SnapshotRecord_Header:
-		f.now, f.nextID, f.nextToken = r.Header.NowMs, r.Header.NextId, r.Header.NextToken
+		if r.Header.Version > f.MaxVersion {
+			return fmt.Errorf("snapshot needs version %d and this node supports %d; upgrade it", r.Header.Version, f.MaxVersion)
+		}
+		f.version, f.now, f.nextID, f.nextToken = r.Header.Version, r.Header.NowMs, r.Header.NextId, r.Header.NextToken
 	case *pb.SnapshotRecord_Queue:
 		// Per-state counts are rebuilt as jobs load.
 		q := f.queue(r.Queue.Name)

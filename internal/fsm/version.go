@@ -1,0 +1,27 @@
+package fsm
+
+import pb "github.com/suka712/retsu/api/retsuv1"
+
+// Version is the newest cluster version this build can run. A cluster runs at
+// the highest version that every member supports, so that during a rolling
+// upgrade nothing is logged that an older member would not understand.
+//
+//	0  before nodes told each other their version
+//	1  set_version
+const Version = 1
+
+// Needs returns the cluster version that op needs.
+func Needs(op *pb.Op) uint32 {
+	switch op.Op.(type) {
+	case *pb.Op_SetVersion:
+		return 1
+	}
+	return 0
+}
+
+// Version is the version the cluster runs at.
+func (f *FSM) Version() uint32 {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.version
+}
