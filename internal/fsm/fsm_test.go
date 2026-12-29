@@ -226,6 +226,47 @@ func TestFullQueue(t *testing.T) {
 	}
 }
 
+func TestDeleteQueue(t *testing.T) {
+	h := newH(t)
+	del := func(force bool) Result {
+		return h.do(&pb.Op{Op: &pb.Op_DeleteQueue{DeleteQueue: &pb.DeleteQueueRequest{Name: "q", Force: force}}})
+	}
+	if r := del(true); r.Err != ErrNotFound {
+		t.Fatalf("got %v", r)
+	}
+	h.enqueue(&pb.NewJob{Queue: "other"})
+	want, _ := h.f.Hash()
+	id := h.f.nextID
+
+	jobs := make([]*pb.NewJob, deleteBudget+10)
+	for i := range jobs {
+		jobs[i] = &pb.NewJob{Queue: "q", UniqueKey: fmt.Sprint(i), UniqueTtlMs: 5000, DelayMs: int64(i % 2)}
+	}
+	h.enqueue(jobs...)
+	h.settle(h.lease(1)[0], pb.Settlement_ACTION_ACK, 0) // leaves a key behind
+	h.settle(h.lease(1)[0], pb.Settlement_ACTION_KILL, 0)
+	if r := del(false); r.Err != ErrNotEmpty {
+		t.Fatalf("got %v", r)
+	}
+	if r := del(true).Msg.(*pb.DeleteQueueResponse); r.Deleted != deleteBudget || r.Remaining != 9 {
+		t.Fatalf("got %v", r)
+	}
+	check(t, h.f)
+	if r := del(true).Msg.(*pb.DeleteQueueResponse); r.Deleted != 9 || r.Remaining != 0 {
+		t.Fatalf("got %v", r)
+	}
+	check(t, h.f)
+	// Nothing of it may be left but the ids and tokens it used up.
+	h.f.nextID, h.f.nextToken = id, 1
+	if got, _ := h.f.Hash(); got != want || len(h.f.uniqTimers.items) != 0 {
+		t.Fatal("the queue left something behind")
+	}
+	h.enqueue(&pb.NewJob{Queue: "q"})
+	if r := del(false); r.Err != ErrNotEmpty {
+		t.Fatalf("got %v", r)
+	}
+}
+
 func TestDelay(t *testing.T) {
 	h := newH(t)
 	h.enqueue(&pb.NewJob{Queue: "q", DelayMs: 500}, &pb.NewJob{Queue: "q", RunAtMs: h.now + 700})
@@ -539,6 +580,8 @@ func randomOp(r *rand.Rand, now int64, held *[]*pb.LeasedJob) *pb.Op {
 			MaxInFlight: r.Uint32N(6), MaxJobs: r.Uint64N(3) * 20, Paused: r.IntN(8) == 0, MaxAttempts: 1 + r.Uint32N(4), DeadRetentionMs: 1 + r.Int64N(60000)}}}}
 	case x < 90:
 		return &pb.Op{Op: &pb.Op_RequeueDead{RequeueDead: &pb.DeadRequest{Queue: queue}}}
+	case x < 91 && r.IntN(4) == 0:
+		return &pb.Op{Op: &pb.Op_DeleteQueue{DeleteQueue: &pb.DeleteQueueRequest{Name: queue, Force: r.IntN(3) > 0}}}
 	case x < 91:
 		return &pb.Op{Op: &pb.Op_PurgeDead{PurgeDead: &pb.DeadRequest{Queue: queue}}}
 	case x < 93:

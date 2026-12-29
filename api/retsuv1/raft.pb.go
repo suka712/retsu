@@ -102,6 +102,7 @@ type Op struct {
 	//	*Op_PutNode
 	//	*Op_RemoveNode
 	//	*Op_SetVersion
+	//	*Op_DeleteQueue
 	Op            isOp_Op `protobuf_oneof:"op"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -270,6 +271,15 @@ func (x *Op) GetSetVersion() uint32 {
 	return 0
 }
 
+func (x *Op) GetDeleteQueue() *DeleteQueueRequest {
+	if x != nil {
+		if x, ok := x.Op.(*Op_DeleteQueue); ok {
+			return x.DeleteQueue
+		}
+	}
+	return nil
+}
+
 type isOp_Op interface {
 	isOp_Op()
 }
@@ -332,6 +342,11 @@ type Op_SetVersion struct {
 	SetVersion uint32 `protobuf:"varint,14,opt,name=set_version,json=setVersion,proto3,oneof"`
 }
 
+type Op_DeleteQueue struct {
+	// Deletes a bounded number of jobs at a time.
+	DeleteQueue *DeleteQueueRequest `protobuf:"bytes,15,opt,name=delete_queue,json=deleteQueue,proto3,oneof"`
+}
+
 func (*Op_Enqueue) isOp_Op() {}
 
 func (*Op_Lease) isOp_Op() {}
@@ -359,6 +374,8 @@ func (*Op_PutNode) isOp_Op() {}
 func (*Op_RemoveNode) isOp_Op() {}
 
 func (*Op_SetVersion) isOp_Op() {}
+
+func (*Op_DeleteQueue) isOp_Op() {}
 
 // Tick only advances the clock, which runs any timers that came due.
 type Tick struct {
@@ -940,7 +957,7 @@ const file_retsu_v1_raft_proto_rawDesc = "" +
 	"\aCommand\x12\x15\n" +
 	"\x06now_ms\x18\x01 \x01(\x03R\x05nowMs\x12\x1e\n" +
 	"\x03ops\x18\x02 \x03(\v2\f.retsu.v1.OpR\x03ops\x12\x18\n" +
-	"\aversion\x18\x03 \x01(\rR\aversion\"\xd3\x05\n" +
+	"\aversion\x18\x03 \x01(\rR\aversion\"\x96\x06\n" +
 	"\x02Op\x124\n" +
 	"\aenqueue\x18\x01 \x01(\v2\x18.retsu.v1.EnqueueRequestH\x00R\aenqueue\x12.\n" +
 	"\x05lease\x18\x02 \x01(\v2\x16.retsu.v1.LeaseRequestH\x00R\x05lease\x121\n" +
@@ -959,7 +976,8 @@ const file_retsu_v1_raft_proto_rawDesc = "" +
 	"\vremove_node\x18\r \x01(\tH\x00R\n" +
 	"removeNode\x12!\n" +
 	"\vset_version\x18\x0e \x01(\rH\x00R\n" +
-	"setVersionB\x04\n" +
+	"setVersion\x12A\n" +
+	"\fdelete_queue\x18\x0f \x01(\v2\x1c.retsu.v1.DeleteQueueRequestH\x00R\vdeleteQueueB\x04\n" +
 	"\x02op\"\x06\n" +
 	"\x04Tick\"P\n" +
 	"\fFireSchedule\x12\x12\n" +
@@ -1031,10 +1049,11 @@ var file_retsu_v1_raft_proto_goTypes = []any{
 	(*Schedule)(nil),              // 15: retsu.v1.Schedule
 	(*DeleteScheduleRequest)(nil), // 16: retsu.v1.DeleteScheduleRequest
 	(*Node)(nil),                  // 17: retsu.v1.Node
-	(*QueueInfo)(nil),             // 18: retsu.v1.QueueInfo
-	(*Job)(nil),                   // 19: retsu.v1.Job
-	(*EnqueueResponse)(nil),       // 20: retsu.v1.EnqueueResponse
-	(*SettleResponse)(nil),        // 21: retsu.v1.SettleResponse
+	(*DeleteQueueRequest)(nil),    // 18: retsu.v1.DeleteQueueRequest
+	(*QueueInfo)(nil),             // 19: retsu.v1.QueueInfo
+	(*Job)(nil),                   // 20: retsu.v1.Job
+	(*EnqueueResponse)(nil),       // 21: retsu.v1.EnqueueResponse
+	(*SettleResponse)(nil),        // 22: retsu.v1.SettleResponse
 }
 var file_retsu_v1_raft_proto_depIdxs = []int32{
 	1,  // 0: retsu.v1.Command.ops:type_name -> retsu.v1.Op
@@ -1050,21 +1069,22 @@ var file_retsu_v1_raft_proto_depIdxs = []int32{
 	3,  // 10: retsu.v1.Op.fire:type_name -> retsu.v1.FireSchedule
 	2,  // 11: retsu.v1.Op.tick:type_name -> retsu.v1.Tick
 	17, // 12: retsu.v1.Op.put_node:type_name -> retsu.v1.Node
-	5,  // 13: retsu.v1.SnapshotRecord.header:type_name -> retsu.v1.SnapshotHeader
-	18, // 14: retsu.v1.SnapshotRecord.queue:type_name -> retsu.v1.QueueInfo
-	19, // 15: retsu.v1.SnapshotRecord.job:type_name -> retsu.v1.Job
-	15, // 16: retsu.v1.SnapshotRecord.schedule:type_name -> retsu.v1.Schedule
-	7,  // 17: retsu.v1.SnapshotRecord.session:type_name -> retsu.v1.SnapshotSession
-	17, // 18: retsu.v1.SnapshotRecord.node:type_name -> retsu.v1.Node
-	6,  // 19: retsu.v1.SnapshotRecord.unique:type_name -> retsu.v1.SnapshotUnique
-	8,  // 20: retsu.v1.SnapshotSession.replies:type_name -> retsu.v1.SnapshotReply
-	20, // 21: retsu.v1.SnapshotReply.enqueue:type_name -> retsu.v1.EnqueueResponse
-	21, // 22: retsu.v1.SnapshotReply.settle:type_name -> retsu.v1.SettleResponse
-	23, // [23:23] is the sub-list for method output_type
-	23, // [23:23] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	18, // 13: retsu.v1.Op.delete_queue:type_name -> retsu.v1.DeleteQueueRequest
+	5,  // 14: retsu.v1.SnapshotRecord.header:type_name -> retsu.v1.SnapshotHeader
+	19, // 15: retsu.v1.SnapshotRecord.queue:type_name -> retsu.v1.QueueInfo
+	20, // 16: retsu.v1.SnapshotRecord.job:type_name -> retsu.v1.Job
+	15, // 17: retsu.v1.SnapshotRecord.schedule:type_name -> retsu.v1.Schedule
+	7,  // 18: retsu.v1.SnapshotRecord.session:type_name -> retsu.v1.SnapshotSession
+	17, // 19: retsu.v1.SnapshotRecord.node:type_name -> retsu.v1.Node
+	6,  // 20: retsu.v1.SnapshotRecord.unique:type_name -> retsu.v1.SnapshotUnique
+	8,  // 21: retsu.v1.SnapshotSession.replies:type_name -> retsu.v1.SnapshotReply
+	21, // 22: retsu.v1.SnapshotReply.enqueue:type_name -> retsu.v1.EnqueueResponse
+	22, // 23: retsu.v1.SnapshotReply.settle:type_name -> retsu.v1.SettleResponse
+	24, // [24:24] is the sub-list for method output_type
+	24, // [24:24] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_retsu_v1_raft_proto_init() }
@@ -1088,6 +1108,7 @@ func file_retsu_v1_raft_proto_init() {
 		(*Op_PutNode)(nil),
 		(*Op_RemoveNode)(nil),
 		(*Op_SetVersion)(nil),
+		(*Op_DeleteQueue)(nil),
 	}
 	file_retsu_v1_raft_proto_msgTypes[4].OneofWrappers = []any{
 		(*SnapshotRecord_Header)(nil),

@@ -31,7 +31,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// ErrNotFound is returned for a job or schedule that does not exist.
+// ErrNotFound is returned for a job, queue or schedule that does not exist.
 var ErrNotFound = errors.New("retsu: not found")
 
 // ErrQueueFull is returned when there is no room for more jobs, either in the
@@ -230,11 +230,14 @@ func call[T any](ctx context.Context, c *Client, timeout time.Duration, f func(c
 		st := status.Convert(err)
 		switch st.Code() {
 		case codes.FailedPrecondition:
-			hint := ""
+			hint, notLeader := "", false
 			for _, d := range st.Details() {
 				if nl, ok := d.(*pb.NotLeader); ok {
-					hint = nl.LeaderApiAddr
+					hint, notLeader = nl.LeaderApiAddr, true
 				}
+			}
+			if !notLeader {
+				return zero, fmt.Errorf("retsu: %s", st.Message())
 			}
 			c.setLeader(addr, hint)
 			if hint != "" && hint != addr {

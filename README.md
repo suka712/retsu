@@ -58,6 +58,8 @@ A queue can be given a limit with `MaxJobs`. Past it `Enqueue` fails at once wit
 `retsu.ErrQueueFull`, so the producer can wait, slow down or drop the work, and a
 schedule skips its turn.
 
+`DeleteQueue` removes a queue for good, along with its jobs if told to.
+
 **Handlers must be idempotent.** A job runs again if its worker dies or stalls
 past its lease, or if its acknowledgement cannot be delivered in time. The
 handler's context is cancelled when the lease is lost, and `Task.Token` only ever

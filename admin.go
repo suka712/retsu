@@ -81,6 +81,17 @@ func (c *Client) PurgeDead(ctx context.Context, queue string, ids ...uint64) (in
 	return int(res.GetAffected()), err
 }
 
+// DeleteQueue removes a queue with its policy, totals and unique keys. It fails
+// if the queue holds any jobs, dead ones included, unless force is set, which
+// deletes them as well; workers running them are told that the lease is lost. The
+// queue comes back, with the default policy, if anything enqueues to it again.
+func (c *Client) DeleteQueue(ctx context.Context, name string, force bool) error {
+	_, err := call(ctx, c, 4*attemptTimeout, func(ctx context.Context, api pb.RetsuClient) (*pb.DeleteQueueResponse, error) {
+		return api.DeleteQueue(ctx, &pb.DeleteQueueRequest{Name: name, Force: force})
+	})
+	return err
+}
+
 // Schedule enqueues a job repeatedly.
 type Schedule struct {
 	Name string

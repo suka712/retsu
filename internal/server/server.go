@@ -114,6 +114,8 @@ func toStatus(err error) error {
 		return status.Error(codes.Unavailable, err.Error())
 	case errors.Is(err, fsm.ErrNotFound):
 		return status.Error(codes.NotFound, err.Error())
+	case errors.Is(err, fsm.ErrNotEmpty):
+		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, fsm.ErrStaleSession):
 		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
@@ -271,6 +273,19 @@ func (s *server) RequeueDead(ctx context.Context, r *pb.DeadRequest) (*pb.DeadRe
 
 func (s *server) PurgeDead(ctx context.Context, r *pb.DeadRequest) (*pb.DeadResponse, error) {
 	return propose[*pb.DeadResponse](ctx, s, &pb.Op{Op: &pb.Op_PurgeDead{PurgeDead: r}})
+}
+
+func (s *server) DeleteQueue(ctx context.Context, r *pb.DeleteQueueRequest) (*pb.DeleteQueueResponse, error) {
+	total := uint64(0)
+	for {
+		res, err := propose[*pb.DeleteQueueResponse](ctx, s, &pb.Op{Op: &pb.Op_DeleteQueue{DeleteQueue: r}})
+		if err != nil {
+			return nil, err
+		}
+		if total += res.Deleted; res.Remaining == 0 {
+			return &pb.DeleteQueueResponse{Deleted: total}, nil
+		}
+	}
 }
 
 func (s *server) PutSchedule(ctx context.Context, r *pb.PutScheduleRequest) (*pb.Schedule, error) {

@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,8 +89,21 @@ func TestVersionWaitsForEveryNode(t *testing.T) {
 	c := startCluster(t, 3, func(_ int, cfg *node.Config) { cfg.MaxVersion = new(uint32(0)) })
 	c.leader()
 	w := startWorkload(t, c.addrs())
+	cl, err := retsu.Dial(c.addrs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if _, err := cl.Enqueue(ctx, retsu.Job{Queue: "old"}); err != nil {
+		t.Fatal(err)
+	}
 	for _, m := range c.members {
 		time.Sleep(1500 * time.Millisecond) // long enough for the leader to notice
+		if err := cl.DeleteQueue(ctx, "old", true); err == nil || !strings.Contains(err.Error(), "version") {
+			t.Fatalf("an operation that older nodes do not know gave: %v", err)
+		}
 		if v := c.version(); v != 0 {
 			t.Fatalf("version %d before every node supports it", v)
 		}
@@ -98,6 +112,9 @@ func TestVersionWaitsForEveryNode(t *testing.T) {
 		c.restart(m)
 	}
 	c.waitForVersion(fsm.Version)
+	if err := cl.DeleteQueue(ctx, "old", true); err != nil {
+		t.Error("still refused after the upgrade:", err)
+	}
 	w.finish()
 	c.checkConverged()
 }

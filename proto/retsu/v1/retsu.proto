@@ -19,6 +19,7 @@ service Retsu {
   rpc ListQueues(ListQueuesRequest) returns (ListQueuesResponse);
   rpc RequeueDead(DeadRequest) returns (DeadResponse);
   rpc PurgeDead(DeadRequest) returns (DeadResponse);
+  rpc DeleteQueue(DeleteQueueRequest) returns (DeleteQueueResponse);
 
   rpc PutSchedule(PutScheduleRequest) returns (Schedule);
   rpc DeleteSchedule(DeleteScheduleRequest) returns (DeleteScheduleResponse);
@@ -225,6 +226,20 @@ message DeadRequest {
 
 message DeadResponse {
   uint64 affected = 1;
+}
+
+message DeleteQueueRequest {
+  string name = 1;
+  // Delete the queue's jobs too, whatever their state. Otherwise the call fails
+  // if there are any.
+  bool force = 2;
+}
+
+message DeleteQueueResponse {
+  // Jobs deleted by this call.
+  uint64 deleted = 1;
+  // Jobs still to go. The queue is deleted once there are none.
+  uint64 remaining = 2;
 }
 
 message PutScheduleRequest {

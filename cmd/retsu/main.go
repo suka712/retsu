@@ -25,7 +25,7 @@ const usage = `retsu is a distributed job queue.
   retsu server    run a node
   retsu enqueue   add a job
   retsu queues    show queues
-  retsu queue     set a queue's policy
+  retsu queue     set a queue's policy, or delete it
   retsu jobs      list a queue's jobs
   retsu cancel    remove a job
   retsu requeue   retry dead jobs
@@ -181,12 +181,19 @@ func queue(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	fs.IntVar(&q.MaxJobs, "max-jobs", 0, "limit on unfinished jobs, past which enqueues fail (default none)")
 	fs.BoolVar(&q.Paused, "paused", false, "stop handing out jobs")
 	fs.DurationVar(&q.DeadRetention, "keep-dead", 0, "how long to keep dead jobs (default 168h)")
+	del := fs.Bool("delete", false, "delete the queue instead; it must be empty")
+	force := fs.Bool("force", false, "with -delete, delete its jobs too")
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "Replaces the queue's whole policy; flags not given return to their defaults.")
 		fs.PrintDefaults()
 	}
 	fs.Parse(args)
-	return withClient(ctx, func(ctx context.Context, c *retsu.Client) error { return c.ConfigureQueue(ctx, *name, q) })
+	return withClient(ctx, func(ctx context.Context, c *retsu.Client) error {
+		if *del {
+			return c.DeleteQueue(ctx, *name, *force)
+		}
+		return c.ConfigureQueue(ctx, *name, q)
+	})
 }
 
 func when(ms int64) string {

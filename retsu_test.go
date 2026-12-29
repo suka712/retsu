@@ -384,6 +384,27 @@ func TestQueueFull(t *testing.T) {
 	eventually(t, "room again", func() bool { _, err := c.Enqueue(ctx, retsu.Job{Queue: "q"}); return err == nil })
 }
 
+func TestDeleteQueue(t *testing.T) {
+	c, ctx := single(t)
+	if err := c.DeleteQueue(ctx, "q", false); !errors.Is(err, retsu.ErrNotFound) {
+		t.Fatalf("got %v", err)
+	}
+	for range 3 {
+		if _, err := c.EnqueueMany(ctx, queued(9000)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.DeleteQueue(ctx, "q", false); err == nil || !strings.Contains(err.Error(), "not empty") {
+		t.Fatalf("got %v", err)
+	}
+	if err := c.DeleteQueue(ctx, "q", true); err != nil {
+		t.Fatal(err)
+	}
+	if qs, err := c.Queues(ctx); err != nil || len(qs) != 0 {
+		t.Fatal(qs, err)
+	}
+}
+
 // TestGrowAndShrink starts with one node, adds two, and retires the first,
 // with a client that was only ever told about the first.
 func TestGrowAndShrink(t *testing.T) {

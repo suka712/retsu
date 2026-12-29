@@ -1746,6 +1746,114 @@ func (x *DeadResponse) GetAffected() uint64 {
 	return 0
 }
 
+type DeleteQueueRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Delete the queue's jobs too, whatever their state. Otherwise the call fails
+	// if there are any.
+	Force         bool `protobuf:"varint,2,opt,name=force,proto3" json:"force,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteQueueRequest) Reset() {
+	*x = DeleteQueueRequest{}
+	mi := &file_retsu_v1_retsu_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteQueueRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteQueueRequest) ProtoMessage() {}
+
+func (x *DeleteQueueRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_retsu_v1_retsu_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteQueueRequest.ProtoReflect.Descriptor instead.
+func (*DeleteQueueRequest) Descriptor() ([]byte, []int) {
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *DeleteQueueRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DeleteQueueRequest) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
+}
+
+type DeleteQueueResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Jobs deleted by this call.
+	Deleted uint64 `protobuf:"varint,1,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	// Jobs still to go. The queue is deleted once there are none.
+	Remaining     uint64 `protobuf:"varint,2,opt,name=remaining,proto3" json:"remaining,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteQueueResponse) Reset() {
+	*x = DeleteQueueResponse{}
+	mi := &file_retsu_v1_retsu_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteQueueResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteQueueResponse) ProtoMessage() {}
+
+func (x *DeleteQueueResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_retsu_v1_retsu_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteQueueResponse.ProtoReflect.Descriptor instead.
+func (*DeleteQueueResponse) Descriptor() ([]byte, []int) {
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *DeleteQueueResponse) GetDeleted() uint64 {
+	if x != nil {
+		return x.Deleted
+	}
+	return 0
+}
+
+func (x *DeleteQueueResponse) GetRemaining() uint64 {
+	if x != nil {
+		return x.Remaining
+	}
+	return 0
+}
+
 type PutScheduleRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -1763,7 +1871,7 @@ type PutScheduleRequest struct {
 
 func (x *PutScheduleRequest) Reset() {
 	*x = PutScheduleRequest{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[25]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1775,7 +1883,7 @@ func (x *PutScheduleRequest) String() string {
 func (*PutScheduleRequest) ProtoMessage() {}
 
 func (x *PutScheduleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[25]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1788,7 +1896,7 @@ func (x *PutScheduleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutScheduleRequest.ProtoReflect.Descriptor instead.
 func (*PutScheduleRequest) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{25}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *PutScheduleRequest) GetName() string {
@@ -1844,7 +1952,7 @@ type Schedule struct {
 
 func (x *Schedule) Reset() {
 	*x = Schedule{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[26]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1856,7 +1964,7 @@ func (x *Schedule) String() string {
 func (*Schedule) ProtoMessage() {}
 
 func (x *Schedule) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[26]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1869,7 +1977,7 @@ func (x *Schedule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Schedule.ProtoReflect.Descriptor instead.
 func (*Schedule) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{26}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *Schedule) GetName() string {
@@ -1951,7 +2059,7 @@ type DeleteScheduleRequest struct {
 
 func (x *DeleteScheduleRequest) Reset() {
 	*x = DeleteScheduleRequest{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[27]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1963,7 +2071,7 @@ func (x *DeleteScheduleRequest) String() string {
 func (*DeleteScheduleRequest) ProtoMessage() {}
 
 func (x *DeleteScheduleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[27]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1976,7 +2084,7 @@ func (x *DeleteScheduleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteScheduleRequest.ProtoReflect.Descriptor instead.
 func (*DeleteScheduleRequest) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{27}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *DeleteScheduleRequest) GetName() string {
@@ -1994,7 +2102,7 @@ type DeleteScheduleResponse struct {
 
 func (x *DeleteScheduleResponse) Reset() {
 	*x = DeleteScheduleResponse{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[28]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2006,7 +2114,7 @@ func (x *DeleteScheduleResponse) String() string {
 func (*DeleteScheduleResponse) ProtoMessage() {}
 
 func (x *DeleteScheduleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[28]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2019,7 +2127,7 @@ func (x *DeleteScheduleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteScheduleResponse.ProtoReflect.Descriptor instead.
 func (*DeleteScheduleResponse) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{28}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{30}
 }
 
 type ListSchedulesRequest struct {
@@ -2030,7 +2138,7 @@ type ListSchedulesRequest struct {
 
 func (x *ListSchedulesRequest) Reset() {
 	*x = ListSchedulesRequest{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[29]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2042,7 +2150,7 @@ func (x *ListSchedulesRequest) String() string {
 func (*ListSchedulesRequest) ProtoMessage() {}
 
 func (x *ListSchedulesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[29]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2055,7 +2163,7 @@ func (x *ListSchedulesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSchedulesRequest.ProtoReflect.Descriptor instead.
 func (*ListSchedulesRequest) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{29}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{31}
 }
 
 type ListSchedulesResponse struct {
@@ -2067,7 +2175,7 @@ type ListSchedulesResponse struct {
 
 func (x *ListSchedulesResponse) Reset() {
 	*x = ListSchedulesResponse{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[30]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2079,7 +2187,7 @@ func (x *ListSchedulesResponse) String() string {
 func (*ListSchedulesResponse) ProtoMessage() {}
 
 func (x *ListSchedulesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[30]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2092,7 +2200,7 @@ func (x *ListSchedulesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSchedulesResponse.ProtoReflect.Descriptor instead.
 func (*ListSchedulesResponse) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{30}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListSchedulesResponse) GetSchedules() []*Schedule {
@@ -2117,7 +2225,7 @@ type Node struct {
 
 func (x *Node) Reset() {
 	*x = Node{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[31]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2129,7 +2237,7 @@ func (x *Node) String() string {
 func (*Node) ProtoMessage() {}
 
 func (x *Node) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[31]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2142,7 +2250,7 @@ func (x *Node) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Node.ProtoReflect.Descriptor instead.
 func (*Node) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{31}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *Node) GetId() string {
@@ -2195,7 +2303,7 @@ type ClusterStatusRequest struct {
 
 func (x *ClusterStatusRequest) Reset() {
 	*x = ClusterStatusRequest{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[32]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2207,7 +2315,7 @@ func (x *ClusterStatusRequest) String() string {
 func (*ClusterStatusRequest) ProtoMessage() {}
 
 func (x *ClusterStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[32]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2220,7 +2328,7 @@ func (x *ClusterStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterStatusRequest.ProtoReflect.Descriptor instead.
 func (*ClusterStatusRequest) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{32}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{34}
 }
 
 type ClusterStatusResponse struct {
@@ -2240,7 +2348,7 @@ type ClusterStatusResponse struct {
 
 func (x *ClusterStatusResponse) Reset() {
 	*x = ClusterStatusResponse{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[33]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2252,7 +2360,7 @@ func (x *ClusterStatusResponse) String() string {
 func (*ClusterStatusResponse) ProtoMessage() {}
 
 func (x *ClusterStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[33]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2265,7 +2373,7 @@ func (x *ClusterStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterStatusResponse.ProtoReflect.Descriptor instead.
 func (*ClusterStatusResponse) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{33}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ClusterStatusResponse) GetNodeId() string {
@@ -2333,7 +2441,7 @@ type AddNodeRequest struct {
 
 func (x *AddNodeRequest) Reset() {
 	*x = AddNodeRequest{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[34]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2345,7 +2453,7 @@ func (x *AddNodeRequest) String() string {
 func (*AddNodeRequest) ProtoMessage() {}
 
 func (x *AddNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[34]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2358,7 +2466,7 @@ func (x *AddNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddNodeRequest.ProtoReflect.Descriptor instead.
 func (*AddNodeRequest) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{34}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *AddNodeRequest) GetNode() *Node {
@@ -2376,7 +2484,7 @@ type AddNodeResponse struct {
 
 func (x *AddNodeResponse) Reset() {
 	*x = AddNodeResponse{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[35]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2388,7 +2496,7 @@ func (x *AddNodeResponse) String() string {
 func (*AddNodeResponse) ProtoMessage() {}
 
 func (x *AddNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[35]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2401,7 +2509,7 @@ func (x *AddNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddNodeResponse.ProtoReflect.Descriptor instead.
 func (*AddNodeResponse) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{35}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{37}
 }
 
 type RemoveNodeRequest struct {
@@ -2413,7 +2521,7 @@ type RemoveNodeRequest struct {
 
 func (x *RemoveNodeRequest) Reset() {
 	*x = RemoveNodeRequest{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[36]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2425,7 +2533,7 @@ func (x *RemoveNodeRequest) String() string {
 func (*RemoveNodeRequest) ProtoMessage() {}
 
 func (x *RemoveNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[36]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2438,7 +2546,7 @@ func (x *RemoveNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveNodeRequest.ProtoReflect.Descriptor instead.
 func (*RemoveNodeRequest) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{36}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *RemoveNodeRequest) GetId() string {
@@ -2456,7 +2564,7 @@ type RemoveNodeResponse struct {
 
 func (x *RemoveNodeResponse) Reset() {
 	*x = RemoveNodeResponse{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[37]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2468,7 +2576,7 @@ func (x *RemoveNodeResponse) String() string {
 func (*RemoveNodeResponse) ProtoMessage() {}
 
 func (x *RemoveNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[37]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2481,7 +2589,7 @@ func (x *RemoveNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveNodeResponse.ProtoReflect.Descriptor instead.
 func (*RemoveNodeResponse) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{37}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{39}
 }
 
 // Full is attached to RESOURCE_EXHAUSTED errors: there was no room for the jobs,
@@ -2494,7 +2602,7 @@ type Full struct {
 
 func (x *Full) Reset() {
 	*x = Full{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[38]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2506,7 +2614,7 @@ func (x *Full) String() string {
 func (*Full) ProtoMessage() {}
 
 func (x *Full) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[38]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2519,7 +2627,7 @@ func (x *Full) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Full.ProtoReflect.Descriptor instead.
 func (*Full) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{38}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{40}
 }
 
 // NotLeader is attached to FAILED_PRECONDITION errors.
@@ -2532,7 +2640,7 @@ type NotLeader struct {
 
 func (x *NotLeader) Reset() {
 	*x = NotLeader{}
-	mi := &file_retsu_v1_retsu_proto_msgTypes[39]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2544,7 +2652,7 @@ func (x *NotLeader) String() string {
 func (*NotLeader) ProtoMessage() {}
 
 func (x *NotLeader) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_retsu_proto_msgTypes[39]
+	mi := &file_retsu_v1_retsu_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2557,7 +2665,7 @@ func (x *NotLeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotLeader.ProtoReflect.Descriptor instead.
 func (*NotLeader) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{39}
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *NotLeader) GetLeaderApiAddr() string {
@@ -2698,7 +2806,13 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\x05queue\x18\x01 \x01(\tR\x05queue\x12\x10\n" +
 	"\x03ids\x18\x02 \x03(\x04R\x03ids\"*\n" +
 	"\fDeadResponse\x12\x1a\n" +
-	"\baffected\x18\x01 \x01(\x04R\baffected\"\xa4\x01\n" +
+	"\baffected\x18\x01 \x01(\x04R\baffected\">\n" +
+	"\x12DeleteQueueRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05force\x18\x02 \x01(\bR\x05force\"M\n" +
+	"\x13DeleteQueueResponse\x12\x18\n" +
+	"\adeleted\x18\x01 \x01(\x04R\adeleted\x12\x1c\n" +
+	"\tremaining\x18\x02 \x01(\x04R\tremaining\"\xa4\x01\n" +
 	"\x12PutScheduleRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04cron\x18\x02 \x01(\tR\x04cron\x12\x1a\n" +
@@ -2756,7 +2870,7 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\x0fJOB_STATE_READY\x10\x01\x12\x17\n" +
 	"\x13JOB_STATE_SCHEDULED\x10\x02\x12\x14\n" +
 	"\x10JOB_STATE_LEASED\x10\x03\x12\x12\n" +
-	"\x0eJOB_STATE_DEAD\x10\x042\xc2\b\n" +
+	"\x0eJOB_STATE_DEAD\x10\x042\x8e\t\n" +
 	"\x05Retsu\x12>\n" +
 	"\aEnqueue\x12\x18.retsu.v1.EnqueueRequest\x1a\x19.retsu.v1.EnqueueResponse\x128\n" +
 	"\x05Lease\x12\x16.retsu.v1.LeaseRequest\x1a\x17.retsu.v1.LeaseResponse\x12;\n" +
@@ -2768,7 +2882,8 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\n" +
 	"ListQueues\x12\x1b.retsu.v1.ListQueuesRequest\x1a\x1c.retsu.v1.ListQueuesResponse\x12<\n" +
 	"\vRequeueDead\x12\x15.retsu.v1.DeadRequest\x1a\x16.retsu.v1.DeadResponse\x12:\n" +
-	"\tPurgeDead\x12\x15.retsu.v1.DeadRequest\x1a\x16.retsu.v1.DeadResponse\x12?\n" +
+	"\tPurgeDead\x12\x15.retsu.v1.DeadRequest\x1a\x16.retsu.v1.DeadResponse\x12J\n" +
+	"\vDeleteQueue\x12\x1c.retsu.v1.DeleteQueueRequest\x1a\x1d.retsu.v1.DeleteQueueResponse\x12?\n" +
 	"\vPutSchedule\x12\x1c.retsu.v1.PutScheduleRequest\x1a\x12.retsu.v1.Schedule\x12S\n" +
 	"\x0eDeleteSchedule\x12\x1f.retsu.v1.DeleteScheduleRequest\x1a .retsu.v1.DeleteScheduleResponse\x12P\n" +
 	"\rListSchedules\x12\x1e.retsu.v1.ListSchedulesRequest\x1a\x1f.retsu.v1.ListSchedulesResponse\x12P\n" +
@@ -2790,7 +2905,7 @@ func file_retsu_v1_retsu_proto_rawDescGZIP() []byte {
 }
 
 var file_retsu_v1_retsu_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_retsu_v1_retsu_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_retsu_v1_retsu_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_retsu_v1_retsu_proto_goTypes = []any{
 	(JobState)(0),                  // 0: retsu.v1.JobState
 	(Settlement_Action)(0),         // 1: retsu.v1.Settlement.Action
@@ -2819,21 +2934,23 @@ var file_retsu_v1_retsu_proto_goTypes = []any{
 	(*ListQueuesResponse)(nil),     // 24: retsu.v1.ListQueuesResponse
 	(*DeadRequest)(nil),            // 25: retsu.v1.DeadRequest
 	(*DeadResponse)(nil),           // 26: retsu.v1.DeadResponse
-	(*PutScheduleRequest)(nil),     // 27: retsu.v1.PutScheduleRequest
-	(*Schedule)(nil),               // 28: retsu.v1.Schedule
-	(*DeleteScheduleRequest)(nil),  // 29: retsu.v1.DeleteScheduleRequest
-	(*DeleteScheduleResponse)(nil), // 30: retsu.v1.DeleteScheduleResponse
-	(*ListSchedulesRequest)(nil),   // 31: retsu.v1.ListSchedulesRequest
-	(*ListSchedulesResponse)(nil),  // 32: retsu.v1.ListSchedulesResponse
-	(*Node)(nil),                   // 33: retsu.v1.Node
-	(*ClusterStatusRequest)(nil),   // 34: retsu.v1.ClusterStatusRequest
-	(*ClusterStatusResponse)(nil),  // 35: retsu.v1.ClusterStatusResponse
-	(*AddNodeRequest)(nil),         // 36: retsu.v1.AddNodeRequest
-	(*AddNodeResponse)(nil),        // 37: retsu.v1.AddNodeResponse
-	(*RemoveNodeRequest)(nil),      // 38: retsu.v1.RemoveNodeRequest
-	(*RemoveNodeResponse)(nil),     // 39: retsu.v1.RemoveNodeResponse
-	(*Full)(nil),                   // 40: retsu.v1.Full
-	(*NotLeader)(nil),              // 41: retsu.v1.NotLeader
+	(*DeleteQueueRequest)(nil),     // 27: retsu.v1.DeleteQueueRequest
+	(*DeleteQueueResponse)(nil),    // 28: retsu.v1.DeleteQueueResponse
+	(*PutScheduleRequest)(nil),     // 29: retsu.v1.PutScheduleRequest
+	(*Schedule)(nil),               // 30: retsu.v1.Schedule
+	(*DeleteScheduleRequest)(nil),  // 31: retsu.v1.DeleteScheduleRequest
+	(*DeleteScheduleResponse)(nil), // 32: retsu.v1.DeleteScheduleResponse
+	(*ListSchedulesRequest)(nil),   // 33: retsu.v1.ListSchedulesRequest
+	(*ListSchedulesResponse)(nil),  // 34: retsu.v1.ListSchedulesResponse
+	(*Node)(nil),                   // 35: retsu.v1.Node
+	(*ClusterStatusRequest)(nil),   // 36: retsu.v1.ClusterStatusRequest
+	(*ClusterStatusResponse)(nil),  // 37: retsu.v1.ClusterStatusResponse
+	(*AddNodeRequest)(nil),         // 38: retsu.v1.AddNodeRequest
+	(*AddNodeResponse)(nil),        // 39: retsu.v1.AddNodeResponse
+	(*RemoveNodeRequest)(nil),      // 40: retsu.v1.RemoveNodeRequest
+	(*RemoveNodeResponse)(nil),     // 41: retsu.v1.RemoveNodeResponse
+	(*Full)(nil),                   // 42: retsu.v1.Full
+	(*NotLeader)(nil),              // 43: retsu.v1.NotLeader
 }
 var file_retsu_v1_retsu_proto_depIdxs = []int32{
 	2,  // 0: retsu.v1.EnqueueRequest.session:type_name -> retsu.v1.Session
@@ -2851,9 +2968,9 @@ var file_retsu_v1_retsu_proto_depIdxs = []int32{
 	22, // 12: retsu.v1.ListQueuesResponse.queues:type_name -> retsu.v1.QueueInfo
 	3,  // 13: retsu.v1.PutScheduleRequest.job:type_name -> retsu.v1.NewJob
 	3,  // 14: retsu.v1.Schedule.job:type_name -> retsu.v1.NewJob
-	28, // 15: retsu.v1.ListSchedulesResponse.schedules:type_name -> retsu.v1.Schedule
-	33, // 16: retsu.v1.ClusterStatusResponse.nodes:type_name -> retsu.v1.Node
-	33, // 17: retsu.v1.AddNodeRequest.node:type_name -> retsu.v1.Node
+	30, // 15: retsu.v1.ListSchedulesResponse.schedules:type_name -> retsu.v1.Schedule
+	35, // 16: retsu.v1.ClusterStatusResponse.nodes:type_name -> retsu.v1.Node
+	35, // 17: retsu.v1.AddNodeRequest.node:type_name -> retsu.v1.Node
 	4,  // 18: retsu.v1.Retsu.Enqueue:input_type -> retsu.v1.EnqueueRequest
 	7,  // 19: retsu.v1.Retsu.Lease:input_type -> retsu.v1.LeaseRequest
 	11, // 20: retsu.v1.Retsu.Settle:input_type -> retsu.v1.SettleRequest
@@ -2864,30 +2981,32 @@ var file_retsu_v1_retsu_proto_depIdxs = []int32{
 	23, // 25: retsu.v1.Retsu.ListQueues:input_type -> retsu.v1.ListQueuesRequest
 	25, // 26: retsu.v1.Retsu.RequeueDead:input_type -> retsu.v1.DeadRequest
 	25, // 27: retsu.v1.Retsu.PurgeDead:input_type -> retsu.v1.DeadRequest
-	27, // 28: retsu.v1.Retsu.PutSchedule:input_type -> retsu.v1.PutScheduleRequest
-	29, // 29: retsu.v1.Retsu.DeleteSchedule:input_type -> retsu.v1.DeleteScheduleRequest
-	31, // 30: retsu.v1.Retsu.ListSchedules:input_type -> retsu.v1.ListSchedulesRequest
-	34, // 31: retsu.v1.Retsu.ClusterStatus:input_type -> retsu.v1.ClusterStatusRequest
-	36, // 32: retsu.v1.Retsu.AddNode:input_type -> retsu.v1.AddNodeRequest
-	38, // 33: retsu.v1.Retsu.RemoveNode:input_type -> retsu.v1.RemoveNodeRequest
-	6,  // 34: retsu.v1.Retsu.Enqueue:output_type -> retsu.v1.EnqueueResponse
-	8,  // 35: retsu.v1.Retsu.Lease:output_type -> retsu.v1.LeaseResponse
-	12, // 36: retsu.v1.Retsu.Settle:output_type -> retsu.v1.SettleResponse
-	13, // 37: retsu.v1.Retsu.GetJob:output_type -> retsu.v1.Job
-	16, // 38: retsu.v1.Retsu.ListJobs:output_type -> retsu.v1.ListJobsResponse
-	18, // 39: retsu.v1.Retsu.CancelJob:output_type -> retsu.v1.CancelJobResponse
-	21, // 40: retsu.v1.Retsu.PutQueue:output_type -> retsu.v1.PutQueueResponse
-	24, // 41: retsu.v1.Retsu.ListQueues:output_type -> retsu.v1.ListQueuesResponse
-	26, // 42: retsu.v1.Retsu.RequeueDead:output_type -> retsu.v1.DeadResponse
-	26, // 43: retsu.v1.Retsu.PurgeDead:output_type -> retsu.v1.DeadResponse
-	28, // 44: retsu.v1.Retsu.PutSchedule:output_type -> retsu.v1.Schedule
-	30, // 45: retsu.v1.Retsu.DeleteSchedule:output_type -> retsu.v1.DeleteScheduleResponse
-	32, // 46: retsu.v1.Retsu.ListSchedules:output_type -> retsu.v1.ListSchedulesResponse
-	35, // 47: retsu.v1.Retsu.ClusterStatus:output_type -> retsu.v1.ClusterStatusResponse
-	37, // 48: retsu.v1.Retsu.AddNode:output_type -> retsu.v1.AddNodeResponse
-	39, // 49: retsu.v1.Retsu.RemoveNode:output_type -> retsu.v1.RemoveNodeResponse
-	34, // [34:50] is the sub-list for method output_type
-	18, // [18:34] is the sub-list for method input_type
+	27, // 28: retsu.v1.Retsu.DeleteQueue:input_type -> retsu.v1.DeleteQueueRequest
+	29, // 29: retsu.v1.Retsu.PutSchedule:input_type -> retsu.v1.PutScheduleRequest
+	31, // 30: retsu.v1.Retsu.DeleteSchedule:input_type -> retsu.v1.DeleteScheduleRequest
+	33, // 31: retsu.v1.Retsu.ListSchedules:input_type -> retsu.v1.ListSchedulesRequest
+	36, // 32: retsu.v1.Retsu.ClusterStatus:input_type -> retsu.v1.ClusterStatusRequest
+	38, // 33: retsu.v1.Retsu.AddNode:input_type -> retsu.v1.AddNodeRequest
+	40, // 34: retsu.v1.Retsu.RemoveNode:input_type -> retsu.v1.RemoveNodeRequest
+	6,  // 35: retsu.v1.Retsu.Enqueue:output_type -> retsu.v1.EnqueueResponse
+	8,  // 36: retsu.v1.Retsu.Lease:output_type -> retsu.v1.LeaseResponse
+	12, // 37: retsu.v1.Retsu.Settle:output_type -> retsu.v1.SettleResponse
+	13, // 38: retsu.v1.Retsu.GetJob:output_type -> retsu.v1.Job
+	16, // 39: retsu.v1.Retsu.ListJobs:output_type -> retsu.v1.ListJobsResponse
+	18, // 40: retsu.v1.Retsu.CancelJob:output_type -> retsu.v1.CancelJobResponse
+	21, // 41: retsu.v1.Retsu.PutQueue:output_type -> retsu.v1.PutQueueResponse
+	24, // 42: retsu.v1.Retsu.ListQueues:output_type -> retsu.v1.ListQueuesResponse
+	26, // 43: retsu.v1.Retsu.RequeueDead:output_type -> retsu.v1.DeadResponse
+	26, // 44: retsu.v1.Retsu.PurgeDead:output_type -> retsu.v1.DeadResponse
+	28, // 45: retsu.v1.Retsu.DeleteQueue:output_type -> retsu.v1.DeleteQueueResponse
+	30, // 46: retsu.v1.Retsu.PutSchedule:output_type -> retsu.v1.Schedule
+	32, // 47: retsu.v1.Retsu.DeleteSchedule:output_type -> retsu.v1.DeleteScheduleResponse
+	34, // 48: retsu.v1.Retsu.ListSchedules:output_type -> retsu.v1.ListSchedulesResponse
+	37, // 49: retsu.v1.Retsu.ClusterStatus:output_type -> retsu.v1.ClusterStatusResponse
+	39, // 50: retsu.v1.Retsu.AddNode:output_type -> retsu.v1.AddNodeResponse
+	41, // 51: retsu.v1.Retsu.RemoveNode:output_type -> retsu.v1.RemoveNodeResponse
+	35, // [35:52] is the sub-list for method output_type
+	18, // [18:35] is the sub-list for method input_type
 	18, // [18:18] is the sub-list for extension type_name
 	18, // [18:18] is the sub-list for extension extendee
 	0,  // [0:18] is the sub-list for field type_name
@@ -2904,7 +3023,7 @@ func file_retsu_v1_retsu_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_retsu_v1_retsu_proto_rawDesc), len(file_retsu_v1_retsu_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   40,
+			NumMessages:   42,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

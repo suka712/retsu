@@ -33,6 +33,8 @@ message Op {
     string remove_node = 13;
     // Raises the cluster version, once every node can run it.
     uint32 set_version = 14;
+    // Deletes a bounded number of jobs at a time.
+    DeleteQueueRequest delete_queue = 15;
   }
 }
 

@@ -23,6 +23,8 @@ const (
 	// falling due together cannot stall the apply loop. The leader keeps
 	// ticking until none are left.
 	timerBudget = 4096
+	// deleteBudget does the same for the jobs of a queue being deleted.
+	deleteBudget = 10_000
 	// leaseBytes stops a lease from growing past what fits in one reply.
 	leaseBytes = 2 << 20
 	// maxErrorLen bounds the failure message stored with a job.
@@ -32,6 +34,7 @@ const (
 var (
 	ErrNotFound     = errors.New("not found")
 	ErrStaleSession = errors.New("request was already answered")
+	ErrNotEmpty     = errors.New("queue is not empty")
 )
 
 // FullError means that a queue has no room for more jobs.
@@ -179,6 +182,8 @@ func (f *FSM) applyOp(op *pb.Op) Result {
 		})
 	case *pb.Op_PurgeDead:
 		return f.eachDead(o.PurgeDead, f.removeJob)
+	case *pb.Op_DeleteQueue:
+		return f.deleteQueue(o.DeleteQueue)
 	case *pb.Op_PutSchedule:
 		return Result{Msg: f.putSchedule(o.PutSchedule)}
 	case *pb.Op_DeleteSchedule:
@@ -469,6 +474,37 @@ func (f *FSM) eachDead(r *pb.DeadRequest, do func(*job)) Result {
 		do(j)
 	}
 	return Result{Msg: &pb.DeadResponse{Affected: uint64(len(dead))}}
+}
+
+func (f *FSM) deleteQueue(r *pb.DeleteQueueRequest) Result {
+	q := f.queues[r.Name]
+	if q == nil {
+		return Result{Err: ErrNotFound}
+	}
+	total := q.unfinished() + q.counts[pb.JobState_JOB_STATE_DEAD]
+	if total > 0 && !r.Force {
+		return Result{Err: ErrNotEmpty}
+	}
+	var doomed []*job
+	q.index.each(pb.JobState_JOB_STATE_UNSPECIFIED, 0, func(id uint64) bool {
+		doomed = append(doomed, f.jobs[id])
+		return len(doomed) < deleteBudget
+	})
+	for _, j := range doomed {
+		f.removeJob(j)
+	}
+	res := &pb.DeleteQueueResponse{Deleted: uint64(len(doomed)), Remaining: total - uint64(len(doomed))}
+	if res.Remaining == 0 {
+		// What is left are keys waiting out their time.
+		for _, u := range q.uniq {
+			f.uniqTimers.remove(u)
+			f.dropKey(u)
+		}
+		delete(f.queues, q.name)
+		delete(f.touched, q)
+		f.bytes -= queueOverhead
+	}
+	return Result{Msg: res}
 }
 
 func (f *FSM) putSchedule(in *pb.Schedule) *pb.Schedule {

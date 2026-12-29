@@ -29,6 +29,7 @@ const (
 	Retsu_ListQueues_FullMethodName     = "/retsu.v1.Retsu/ListQueues"
 	Retsu_RequeueDead_FullMethodName    = "/retsu.v1.Retsu/RequeueDead"
 	Retsu_PurgeDead_FullMethodName      = "/retsu.v1.Retsu/PurgeDead"
+	Retsu_DeleteQueue_FullMethodName    = "/retsu.v1.Retsu/DeleteQueue"
 	Retsu_PutSchedule_FullMethodName    = "/retsu.v1.Retsu/PutSchedule"
 	Retsu_DeleteSchedule_FullMethodName = "/retsu.v1.Retsu/DeleteSchedule"
 	Retsu_ListSchedules_FullMethodName  = "/retsu.v1.Retsu/ListSchedules"
@@ -54,6 +55,7 @@ type RetsuClient interface {
 	ListQueues(ctx context.Context, in *ListQueuesRequest, opts ...grpc.CallOption) (*ListQueuesResponse, error)
 	RequeueDead(ctx context.Context, in *DeadRequest, opts ...grpc.CallOption) (*DeadResponse, error)
 	PurgeDead(ctx context.Context, in *DeadRequest, opts ...grpc.CallOption) (*DeadResponse, error)
+	DeleteQueue(ctx context.Context, in *DeleteQueueRequest, opts ...grpc.CallOption) (*DeleteQueueResponse, error)
 	PutSchedule(ctx context.Context, in *PutScheduleRequest, opts ...grpc.CallOption) (*Schedule, error)
 	DeleteSchedule(ctx context.Context, in *DeleteScheduleRequest, opts ...grpc.CallOption) (*DeleteScheduleResponse, error)
 	ListSchedules(ctx context.Context, in *ListSchedulesRequest, opts ...grpc.CallOption) (*ListSchedulesResponse, error)
@@ -170,6 +172,16 @@ func (c *retsuClient) PurgeDead(ctx context.Context, in *DeadRequest, opts ...gr
 	return out, nil
 }
 
+func (c *retsuClient) DeleteQueue(ctx context.Context, in *DeleteQueueRequest, opts ...grpc.CallOption) (*DeleteQueueResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteQueueResponse)
+	err := c.cc.Invoke(ctx, Retsu_DeleteQueue_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *retsuClient) PutSchedule(ctx context.Context, in *PutScheduleRequest, opts ...grpc.CallOption) (*Schedule, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Schedule)
@@ -247,6 +259,7 @@ type RetsuServer interface {
 	ListQueues(context.Context, *ListQueuesRequest) (*ListQueuesResponse, error)
 	RequeueDead(context.Context, *DeadRequest) (*DeadResponse, error)
 	PurgeDead(context.Context, *DeadRequest) (*DeadResponse, error)
+	DeleteQueue(context.Context, *DeleteQueueRequest) (*DeleteQueueResponse, error)
 	PutSchedule(context.Context, *PutScheduleRequest) (*Schedule, error)
 	DeleteSchedule(context.Context, *DeleteScheduleRequest) (*DeleteScheduleResponse, error)
 	ListSchedules(context.Context, *ListSchedulesRequest) (*ListSchedulesResponse, error)
@@ -292,6 +305,9 @@ func (UnimplementedRetsuServer) RequeueDead(context.Context, *DeadRequest) (*Dea
 }
 func (UnimplementedRetsuServer) PurgeDead(context.Context, *DeadRequest) (*DeadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PurgeDead not implemented")
+}
+func (UnimplementedRetsuServer) DeleteQueue(context.Context, *DeleteQueueRequest) (*DeleteQueueResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteQueue not implemented")
 }
 func (UnimplementedRetsuServer) PutSchedule(context.Context, *PutScheduleRequest) (*Schedule, error) {
 	return nil, status.Error(codes.Unimplemented, "method PutSchedule not implemented")
@@ -512,6 +528,24 @@ func _Retsu_PurgeDead_Handler(srv interface{}, ctx context.Context, dec func(int
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Retsu_DeleteQueue_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteQueueRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RetsuServer).DeleteQueue(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Retsu_DeleteQueue_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RetsuServer).DeleteQueue(ctx, req.(*DeleteQueueRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Retsu_PutSchedule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(PutScheduleRequest)
 	if err := dec(in); err != nil {
@@ -666,6 +700,10 @@ var Retsu_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "PurgeDead",
 			Handler:    _Retsu_PurgeDead_Handler,
+		},
+		{
+			MethodName: "DeleteQueue",
+			Handler:    _Retsu_DeleteQueue_Handler,
 		},
 		{
 			MethodName: "PutSchedule",
