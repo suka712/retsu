@@ -61,6 +61,28 @@ message SnapshotRecord {
     // Marks a complete snapshot.
     uint64 end_count = 8;
   }
+  // These go with a ready or stored job, from cluster version 2.
+  //
+  // Of the ready jobs of a priority, the one with the lowest order is leased
+  // first. Without it they are in that order already.
+  uint64 order = 9;
+  // Stands in for the payload in a snapshot that a node keeps for itself.
+  StoredPayload stored = 10;
+}
+
+// StoredPayload is where a node has put a payload. It means nothing to others.
+message StoredPayload {
+  uint32 file = 1;
+  uint32 offset = 2;
+  uint32 length = 3;
+}
+
+// SnapshotFooter comes after the end of a snapshot that refers to payload files.
+message SnapshotFooter {
+  // How long the snapshot is with the payloads in it, as sent to other nodes.
+  int64 full_size = 1;
+  // The files it refers to.
+  repeated uint32 files = 2;
 }
 
 message SnapshotHeader {
@@ -68,6 +90,7 @@ message SnapshotHeader {
   uint64 next_id = 2;
   uint64 next_token = 3;
   uint32 version = 4;
+  uint64 next_order = 5;
 }
 
 message SnapshotUnique {

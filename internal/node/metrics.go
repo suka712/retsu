@@ -23,6 +23,8 @@ var (
 	descApplied = prometheus.NewDesc("retsu_raft_applied_index", "Highest log index applied locally.", nil, nil)
 	descVersion = prometheus.NewDesc("retsu_cluster_version", "Version the cluster runs at.", nil, nil)
 	descBytes   = prometheus.NewDesc("retsu_jobs_bytes", "Memory that jobs take up, roughly.", nil, nil)
+	descStored  = prometheus.NewDesc("retsu_payloads_bytes", "Payloads of all jobs, whether in memory or on disk.", nil, nil)
+	descDisk    = prometheus.NewDesc("retsu_payload_files_bytes", "Disk that payload files take up.", nil, nil)
 	descLimit   = prometheus.NewDesc("retsu_jobs_limit_bytes", "Memory that jobs may take up before enqueues are refused.", nil, nil)
 	descPace    = prometheus.NewDesc("retsu_batches_in_flight_limit", "Batches that the leader would now send without waiting for the first to commit.", nil, nil)
 	descClock   = prometheus.NewDesc("retsu_clock_offset_seconds", "How far this machine's clock is ahead of the time a majority of nodes agree on.", nil, nil)
@@ -92,10 +94,16 @@ func (m *metrics) Collect(ch chan<- prometheus.Metric) {
 		gauge(descNext, float64(s.NextMs)/1000, s.Name)
 	}
 	gauge(descVersion, float64(m.node.fsm.Version()))
-	gauge(descBytes, float64(m.node.fsm.Bytes()))
 	r := m.node.raft
 	if r == nil { // registered before Raft starts
 		return
+	}
+	limit := m.node.maxBytes()
+	size := m.node.fsm.Size()
+	gauge(descBytes, float64(m.node.memory(size, limit)))
+	gauge(descStored, float64(size.Payloads))
+	if d := m.node.fsm.Disk; d != nil {
+		gauge(descDisk, float64(d.Size()))
 	}
 	leader := 0.0
 	if r.State() == raft.Leader {
@@ -103,7 +111,7 @@ func (m *metrics) Collect(ch chan<- prometheus.Metric) {
 	}
 	gauge(descLeader, leader)
 	gauge(descPace, float64(m.node.pace.inFlight()))
-	if limit := m.node.maxBytes(); limit > 0 {
+	if limit > 0 {
 		gauge(descLimit, float64(limit))
 	}
 	if t, ok := m.node.clock.agreed(); ok {

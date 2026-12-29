@@ -19,7 +19,7 @@ type proposal struct {
 	op    *pb.Op
 	needs uint32 // cluster version
 	size  int
-	adds  int64           // memory that its jobs will take up
+	adds  fsm.Size        // of its jobs
 	done  chan fsm.Result // buffered; receives exactly one result
 }
 
@@ -32,8 +32,8 @@ type batcher struct {
 	in       chan *proposal
 	inFlight atomic.Int64
 	freed    chan struct{} // tells run that a batch is done
-	// adding is the memory that jobs on their way through the log will take up.
-	adding atomic.Int64
+	// adding is the size of the jobs on their way through the log.
+	adding atomicSize
 	// stopped is closed when run returns; proposals still queued then will
 	// never be answered.
 	stopped chan struct{}
@@ -118,7 +118,7 @@ func (b *batcher) submit(ctx context.Context, batch []*proposal) {
 	}
 	fail := func(err error) {
 		for _, p := range batch {
-			b.adding.Add(-p.adds)
+			b.adding.sub(p.adds)
 			p.done <- fsm.Result{Err: err}
 		}
 		b.done()
@@ -140,7 +140,7 @@ func (b *batcher) submit(ctx context.Context, batch []*proposal) {
 		b.n.pace.committed(took)
 		b.n.metrics.commit.Observe(took.Seconds())
 		for i, r := range future.Response().([]fsm.Result) {
-			b.adding.Add(-batch[i].adds)
+			b.adding.sub(batch[i].adds)
 			batch[i].done <- r
 		}
 		b.done()
@@ -158,12 +158,12 @@ func (n *Node) submit(ctx context.Context, op *pb.Op) (*proposal, error) {
 	return n.enqueue(ctx, op, needs)
 }
 
-// adds is how much memory op will take up for good.
-func adds(op *pb.Op) int64 {
+// adds is the size of the jobs that op adds.
+func adds(op *pb.Op) fsm.Size {
 	if o, ok := op.Op.(*pb.Op_Enqueue); ok {
 		return fsm.SizeOf(o.Enqueue.Jobs...)
 	}
-	return 0
+	return fsm.Size{}
 }
 
 func (n *Node) enqueue(ctx context.Context, op *pb.Op, needs uint32) (*proposal, error) {
@@ -171,17 +171,17 @@ func (n *Node) enqueue(ctx context.Context, op *pb.Op, needs uint32) (*proposal,
 		return nil, n.NotLeader()
 	}
 	p := &proposal{op: op, needs: needs, size: proto.Size(op), adds: adds(op), done: make(chan fsm.Result, 1)}
-	if p.adds > 0 {
+	if p.adds != (fsm.Size{}) {
 		if err := n.checkRoom(p.adds); err != nil {
 			return nil, err
 		}
-		n.batch.adding.Add(p.adds)
+		n.batch.adding.add(p.adds)
 	}
 	select {
 	case n.batch.in <- p:
 		return p, nil
 	case <-ctx.Done():
-		n.batch.adding.Add(-p.adds)
+		n.batch.adding.sub(p.adds)
 		return nil, ctx.Err()
 	case <-n.batch.stopped:
 		return nil, ErrUncertain

@@ -13,6 +13,7 @@ import (
 
 	"github.com/hashicorp/raft"
 	pb "github.com/suka712/retsu/api/retsuv1"
+	"github.com/suka712/retsu/internal/payload"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -51,6 +52,8 @@ func (e FullError) Error() string {
 type Result struct {
 	Msg proto.Message
 	Err error
+	// stored is where to find the payloads that a lease's jobs lack.
+	stored []payload.Ref
 }
 
 type schedule struct{ *pb.Schedule }
@@ -59,13 +62,30 @@ type FSM struct {
 	// MaxVersion is the newest cluster version to accept. Tests lower it to
 	// stand in for an older build.
 	MaxVersion uint32
+	// Disk, if set, is where payloads go that do not fit in memory.
+	Disk *Disk
 
-	mu        sync.RWMutex
+	mu sync.RWMutex
+	state
+	// gen counts snapshots, and capture is the one being written, if any.
+	gen     uint32
+	capture *capture
+
+	// loaded collects the jobs of a snapshot while loading, since they come in
+	// neither the order that an index needs nor that of a ready list.
+	loading bool
+	loaded  []*job
+	touched map[*queue]struct{}
+	onReady func(queue string, available int)
+}
+
+// state is what a snapshot restores.
+type state struct {
 	version   uint32
 	now       int64
-	bytes     int64 // see size.go
 	nextID    uint64
 	nextToken uint64
+	nextOrder uint64
 	jobs      map[uint64]*job
 	queues    map[string]*queue
 	schedules map[string]schedule
@@ -76,35 +96,21 @@ type FSM struct {
 	uniqTimers    timerHeap[*unique]
 	sessionTimers timerHeap[*session]
 
-	// loaded collects the jobs of a snapshot while loading, since they do not
-	// come in id order as an index needs.
-	loading bool
-	loaded  []*job
-	touched map[*queue]struct{}
-	onReady func(queue string, available int)
+	usage
 }
 
 // New returns an empty state machine. onReady, if set, is called after a
 // command for each queue it changed that has jobs to lease. It runs on the
 // apply goroutine and must not block.
 func New(onReady func(queue string, available int)) *FSM {
-	f := &FSM{MaxVersion: Version, onReady: onReady}
-	f.reset()
-	return f
-}
-
-func (f *FSM) reset() {
-	f.version, f.now, f.nextID, f.nextToken = 0, 0, 1, 1
-	f.bytes = 0
-	f.jobs = map[uint64]*job{}
-	f.queues = map[string]*queue{}
-	f.schedules = map[string]schedule{}
-	f.sessions = map[uint64]*session{}
-	f.nodes = map[string]*pb.Node{}
-	f.jobTimers = timerHeap[*job]{}
-	f.uniqTimers = timerHeap[*unique]{}
-	f.sessionTimers = timerHeap[*session]{}
-	f.touched = map[*queue]struct{}{}
+	return &FSM{MaxVersion: Version, onReady: onReady, touched: map[*queue]struct{}{}, state: state{
+		nextID: 1, nextToken: 1, nextOrder: 1,
+		jobs:      map[uint64]*job{},
+		queues:    map[string]*queue{},
+		schedules: map[string]schedule{},
+		sessions:  map[uint64]*session{},
+		nodes:     map[string]*pb.Node{},
+	}}
 }
 
 // Apply implements raft.FSM. It returns []Result, one per operation.
@@ -147,6 +153,7 @@ func (f *FSM) ApplyCommand(cmd *pb.Command) []Result {
 		}
 	}
 	clear(f.touched)
+	f.spill()
 	f.mu.Unlock()
 
 	for _, w := range wakes {
@@ -160,7 +167,7 @@ func (f *FSM) applyOp(op *pb.Op) Result {
 	case *pb.Op_Enqueue:
 		return f.once(o.Enqueue.Session, func() Result { return f.enqueue(o.Enqueue) })
 	case *pb.Op_Lease:
-		return Result{Msg: f.lease(o.Lease)}
+		return f.lease(o.Lease)
 	case *pb.Op_Settle:
 		return f.once(o.Settle.Session, func() Result { return Result{Msg: f.settle(o.Settle)} })
 	case *pb.Op_Cancel:
@@ -177,6 +184,7 @@ func (f *FSM) applyOp(op *pb.Op) Result {
 		return Result{Msg: &pb.PutQueueResponse{}}
 	case *pb.Op_RequeueDead:
 		return f.eachDead(o.RequeueDead, func(j *job) {
+			f.before(j)
 			j.attempt = 0
 			f.setState(j, pb.JobState_JOB_STATE_READY, 0)
 		})
@@ -216,7 +224,7 @@ func (f *FSM) queue(name string) *queue {
 	if q == nil {
 		q = &queue{name: name, cfg: withDefaults(nil), uniq: map[string]*unique{}}
 		f.queues[name] = q
-		f.bytes += queueOverhead
+		f.Records += queueOverhead
 	}
 	return q
 }
@@ -224,6 +232,7 @@ func (f *FSM) queue(name string) *queue {
 // setState moves a job between states, keeping the counters, ready lists and
 // timers in step. due is ignored for READY.
 func (f *FSM) setState(j *job, s pb.JobState, due int64) {
+	f.before(j)
 	from := j.state
 	if from != pb.JobState_JOB_STATE_UNSPECIFIED {
 		j.q.counts[from]--
@@ -241,7 +250,11 @@ func (f *FSM) setState(j *job, s pb.JobState, due int64) {
 	switch s {
 	case pb.JobState_JOB_STATE_READY:
 		f.jobTimers.remove(j)
-		j.q.ready[j.priority].pushBack(j)
+		if !f.loading {
+			j.order = f.nextOrder
+			f.nextOrder++
+			j.q.ready[j.priority].pushBack(j)
+		}
 	case pb.JobState_JOB_STATE_UNSPECIFIED:
 		f.jobTimers.remove(j)
 	default:
@@ -254,7 +267,7 @@ func (f *FSM) removeJob(j *job) {
 	f.setState(j, pb.JobState_JOB_STATE_UNSPECIFIED, 0)
 	f.releaseUnique(j)
 	delete(f.jobs, j.id)
-	f.bytes -= j.size()
+	f.uncount(j)
 }
 
 func (f *FSM) releaseUnique(j *job) {
@@ -326,22 +339,22 @@ func (f *FSM) enqueueOne(n *pb.NewJob, schedule string) *pb.Enqueued {
 		}
 	}
 	j := &job{
-		timer: timer{id: f.nextID}, q: q,
+		timer: timer{id: f.nextID}, gen: f.gen, q: q,
 		kind: n.Kind, payload: n.Payload, schedule: schedule,
 		priority: uint8(min(n.Priority, Priorities-1)), maxAttempts: n.MaxAttempts,
 		enqueuedAt: f.now,
 	}
 	f.nextID++
 	f.jobs[j.id] = j
-	f.bytes += j.size()
+	f.count(j)
 	q.enqueued++
 	if n.UniqueKey != "" {
 		j.uniq = &unique{
-			timer: timer{id: j.id}, q: q, key: n.UniqueKey,
+			timer: timer{id: j.id}, gen: f.gen, q: q, key: n.UniqueKey,
 			until: f.now + n.UniqueTtlMs, jobID: j.id, live: true,
 		}
 		q.uniq[n.UniqueKey] = j.uniq
-		f.bytes += j.uniq.size()
+		f.Records += j.uniq.size()
 	}
 	if due := max(n.RunAtMs, f.now+n.DelayMs); due > f.now {
 		f.setState(j, pb.JobState_JOB_STATE_SCHEDULED, due)
@@ -358,30 +371,38 @@ func (j *job) attemptLimit() uint32 {
 	return j.q.cfg.MaxAttempts
 }
 
-func (f *FSM) lease(r *pb.LeaseRequest) *pb.LeaseResponse {
+func (f *FSM) lease(r *pb.LeaseRequest) Result {
 	q := f.queues[r.Queue]
 	if q == nil {
-		return &pb.LeaseResponse{}
+		return Result{Msg: &pb.LeaseResponse{}}
 	}
 	out := make([]*pb.LeasedJob, 0, min(int(r.MaxJobs), q.available()))
+	var stored []payload.Ref
 	size := 0
 	for range cap(out) {
 		if size >= leaseBytes {
 			break
 		}
 		j := q.pop()
-		size += len(j.payload)
+		size += j.length()
+		f.before(j)
 		j.attempt++
 		f.setState(j, pb.JobState_JOB_STATE_LEASED, f.now+r.LeaseMs)
 		j.token, j.worker = f.nextToken, r.Worker
 		f.nextToken++
+		if j.payload == nil && !j.ref.IsZero() {
+			if stored == nil {
+				stored = make([]payload.Ref, cap(out))
+			}
+			stored[len(out)] = j.ref
+		}
 		out = append(out, &pb.LeasedJob{
 			Id: j.id, Token: j.token, Kind: j.kind, Payload: j.payload,
 			Priority: uint32(j.priority), Attempt: j.attempt, MaxAttempts: j.attemptLimit(),
 			EnqueuedAtMs: j.enqueuedAt, LeaseUntilMs: j.at,
 		})
 	}
-	return &pb.LeaseResponse{Jobs: out}
+	return Result{Msg: &pb.LeaseResponse{Jobs: out}, stored: stored}
 }
 
 func (f *FSM) settle(r *pb.SettleRequest) *pb.SettleResponse {
@@ -393,6 +414,7 @@ func (f *FSM) settle(r *pb.SettleRequest) *pb.SettleResponse {
 			continue
 		}
 		ok[i] = true
+		f.before(j)
 		switch s.Action {
 		case pb.Settlement_ACTION_ACK:
 			j.q.completed++
@@ -502,7 +524,7 @@ func (f *FSM) deleteQueue(r *pb.DeleteQueueRequest) Result {
 		}
 		delete(f.queues, q.name)
 		delete(f.touched, q)
-		f.bytes -= queueOverhead
+		f.Records -= queueOverhead
 	}
 	return Result{Msg: res}
 }
@@ -555,6 +577,7 @@ func (f *FSM) runTimers() {
 		case pb.JobState_JOB_STATE_SCHEDULED:
 			f.setState(j, pb.JobState_JOB_STATE_READY, 0)
 		case pb.JobState_JOB_STATE_LEASED:
+			f.before(j)
 			j.q.expired++
 			f.setError(j, "lease expired; held by "+j.worker)
 			if j.attempt >= j.attemptLimit() {

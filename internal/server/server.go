@@ -206,10 +206,11 @@ func (s *server) GetJob(ctx context.Context, r *pb.GetJobRequest) (*pb.Job, erro
 	if err := s.n.ReadBarrier(ctx); err != nil {
 		return nil, toStatus(err)
 	}
-	if j := s.n.FSM().Job(r.Id); j != nil {
-		return j, nil
+	j, err := s.n.FSM().Job(r.Id)
+	if err == nil && j == nil {
+		err = fsm.ErrNotFound
 	}
-	return nil, toStatus(fsm.ErrNotFound)
+	return j, toStatus(err)
 }
 
 func (s *server) ListJobs(ctx context.Context, r *pb.ListJobsRequest) (*pb.ListJobsResponse, error) {
@@ -220,15 +221,11 @@ func (s *server) ListJobs(ctx context.Context, r *pb.ListJobsRequest) (*pb.ListJ
 		r.Limit = 100
 	}
 	r.Limit = min(r.Limit, 1000)
-	jobs := s.n.FSM().ListJobs(r)
 	// Keep the page under the client's default 4 MiB message limit; the caller
 	// continues from the last id it received.
-	size := 0
-	for i, j := range jobs {
-		if size += proto.Size(j) + 8; i > 0 && size > 3<<20 {
-			jobs = jobs[:i]
-			break
-		}
+	jobs, err := s.n.FSM().ListJobs(r, 3<<20)
+	if err != nil {
+		return nil, toStatus(err)
 	}
 	return &pb.ListJobsResponse{Jobs: jobs}, nil
 }

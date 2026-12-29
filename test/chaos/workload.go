@@ -1,6 +1,7 @@
 package chaos
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"runtime/pprof"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -76,6 +78,12 @@ func startWorkload(t *testing.T, addrs []string, opts ...retsu.Option) *workload
 	return w
 }
 
+// body is the payload of job n: its number, and up to 2 KB that follow from it.
+func body(n int) []byte {
+	b := []byte(strconv.Itoa(n) + " ")
+	return append(b, bytes.Repeat([]byte{byte('a' + n%26)}, n*n%2000)...)
+}
+
 func (w *workload) produce(ctx context.Context, c *retsu.Client) {
 	for ctx.Err() == nil {
 		w.mu.Lock()
@@ -88,7 +96,7 @@ func (w *workload) produce(ctx context.Context, c *retsu.Client) {
 		n := int(w.next.Add(1))
 		// Not ctx: every enqueue started is seen through.
 		ectx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		r, err := c.Enqueue(ectx, retsu.Job{Queue: queueName, Payload: []byte(strconv.Itoa(n)), MaxAttempts: 1000, Priority: n % 10})
+		r, err := c.Enqueue(ectx, retsu.Job{Queue: queueName, Payload: body(n), MaxAttempts: 1000, Priority: n % 10})
 		cancel()
 		w.mu.Lock()
 		if err != nil {
@@ -103,8 +111,9 @@ func (w *workload) produce(ctx context.Context, c *retsu.Client) {
 }
 
 func (w *workload) handle(ctx context.Context, t *retsu.Task) error {
-	n, err := strconv.Atoi(string(t.Payload))
-	if err != nil {
+	number, _, _ := strings.Cut(string(t.Payload), " ")
+	n, err := strconv.Atoi(number)
+	if err != nil || !bytes.Equal(t.Payload, body(n)) {
 		w.t.Errorf("corrupt payload %q", t.Payload)
 		return nil
 	}

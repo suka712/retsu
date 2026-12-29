@@ -9,6 +9,7 @@ import (
 
 	"github.com/robfig/cron/v3"
 	pb "github.com/suka712/retsu/api/retsuv1"
+	"github.com/suka712/retsu/internal/fsm"
 )
 
 // timerResolution is how often the leader looks for due work.
@@ -34,7 +35,7 @@ func (n *Node) lead(ctx context.Context) {
 		case <-t.C:
 		}
 		// A schedule that comes due while there is no room stays due.
-		if now, ok := n.Now(); ok && n.checkRoom(0) == nil {
+		if now, ok := n.Now(); ok && n.checkRoom(fsm.Size{}) == nil {
 			for _, s := range n.fsm.DueSchedules(now.UnixMilli()) {
 				n.fire(ctx, s, now)
 			}

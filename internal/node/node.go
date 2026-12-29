@@ -21,15 +21,15 @@ import (
 	wal "github.com/hashicorp/raft-wal"
 	pb "github.com/suka712/retsu/api/retsuv1"
 	"github.com/suka712/retsu/internal/fsm"
+	"github.com/suka712/retsu/internal/payload"
 	"google.golang.org/grpc"
 )
 
 const (
-	// Raft counts log entries, not bytes, and ours can be large. Snapshot on
-	// bytes too, but never write a snapshot bigger than the log it replaces.
-	snapshotLogBytes = 64 << 20
-	trailingLogs     = 2048
-	maxAppendEntries = 32
+	// DefaultSnapshotBytes is how much log to write before taking a snapshot.
+	DefaultSnapshotBytes = 64 << 20
+	defaultTrailingLogs  = 2048
+	maxAppendEntries     = 32
 	// maxAppendsInFlight is how many messages a follower may have yet to answer.
 	maxAppendsInFlight = 64
 )
@@ -58,12 +58,20 @@ type Config struct {
 
 	// MaxBytes is how much memory jobs may take up on this node, roughly. As
 	// every node holds every job, the cluster goes by the lowest of its members.
+	// Payloads get at most 64 MiB or a quarter of it, and the rest go to disk.
 	// 0 is unlimited.
 	MaxBytes int64
 
-	// SegmentSize is the size of each log file, allocated in full up front. 0
-	// is 64 MiB.
+	// SegmentSize is the size of each log file, allocated in full up front, and
+	// about how large a file of payloads grows. 0 is 64 MiB.
 	SegmentSize int
+
+	// SnapshotBytes is how much log to write between snapshots, unless the last
+	// one was bigger. A restart has to replay that much. 0 is 64 MiB.
+	SnapshotBytes int64
+	// TrailingLogs is how many entries to keep after a snapshot. A follower that
+	// is further behind is sent the snapshot. 0 is 2048.
+	TrailingLogs uint64
 
 	Logger *slog.Logger
 	// MaxVersion makes the node act as a build whose newest cluster version is
@@ -81,6 +89,7 @@ type Node struct {
 	raft    *raft.Raft
 	fsm     *raftFSM
 	wal     *wal.WAL
+	snaps   *snapshots
 	failed  chan error
 	mux     *mux
 	trans   *raft.NetworkTransport
@@ -130,6 +139,12 @@ func Open(cfg Config) (n *Node, err error) {
 	if cfg.SegmentSize == 0 {
 		cfg.SegmentSize = wal.DefaultSegmentSize
 	}
+	if cfg.SnapshotBytes == 0 {
+		cfg.SnapshotBytes = DefaultSnapshotBytes
+	}
+	if cfg.TrailingLogs == 0 {
+		cfg.TrailingLogs = defaultTrailingLogs
+	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -161,10 +176,24 @@ func Open(cfg Config) (n *Node, err error) {
 		return nil, fmt.Errorf("open log: %w", err)
 	}
 	undo = append(undo, func() { n.wal.Close() })
-	store := &failStop{WAL: n.wal, fail: func(err error) { n.failed <- err }, stored: n.pace.stored}
-	snaps, err := raft.NewFileSnapshotStoreWithLogger(cfg.DataDir, 2, hlog)
-	if err != nil {
+	store := &failStop{WAL: n.wal, fail: n.fail, stored: n.pace.stored}
+	snaps := &snapshots{dir: cfg.DataDir}
+	if snaps.FileSnapshotStore, err = raft.NewFileSnapshotStoreWithLogger(cfg.DataDir, 2, hlog); err != nil {
 		return nil, fmt.Errorf("open snapshots: %w", err)
+	}
+	n.snaps = snaps
+	if n.fsm.MaxVersion >= fsm.SpillVersion {
+		keep, err := snaps.kept()
+		if err != nil {
+			return nil, fmt.Errorf("read snapshots: %w", err)
+		}
+		files, err := payload.Open(filepath.Join(cfg.DataDir, "payloads"), int64(cfg.SegmentSize), keep)
+		if err != nil {
+			return nil, fmt.Errorf("open payloads: %w", err)
+		}
+		undo = append(undo, func() { files.Close() })
+		snaps.disk = &fsm.Disk{Store: files, Memory: payloadMemory(cfg.MaxBytes), Kept: snaps.kept, Fail: n.fail}
+		n.fsm.Disk = snaps.disk
 	}
 
 	tc := &raft.NetworkTransportConfig{
@@ -206,7 +235,7 @@ func Open(cfg Config) (n *Node, err error) {
 	rc.CommitTimeout = 20 * time.Millisecond
 	rc.MaxAppendEntries = maxAppendEntries
 	rc.BatchApplyCh = true
-	rc.TrailingLogs = trailingLogs
+	rc.TrailingLogs = cfg.TrailingLogs
 	rc.SnapshotThreshold = 16384
 	rc.SnapshotInterval = 30 * time.Second
 	rc.NotifyCh = leadership
@@ -261,12 +290,23 @@ func (n *Node) Kill() error {
 	n.greeter.Stop()
 	n.waiters.wakeAll()
 	n.done.Wait()
-	return errors.Join(err, n.trans.Close(), n.wal.Close())
+	err = errors.Join(err, n.trans.Close(), n.wal.Close())
+	if d := n.fsm.Disk; d != nil {
+		err = errors.Join(err, d.Close())
+	}
+	return err
 }
 
-// Failed delivers an error if the node can no longer write its log. The process
-// must then exit and be restarted; see failStop.
+// Failed delivers an error if the node can no longer write its log or payloads, or
+// read them. The process must then exit and be restarted; see failStop.
 func (n *Node) Failed() <-chan error { return n.failed }
+
+func (n *Node) fail(err error) {
+	select {
+	case n.failed <- err:
+	default: // the first is enough
+	}
+}
 
 func (n *Node) IsLeader() bool { return n.raft.State() == raft.Leader }
 
@@ -307,8 +347,10 @@ func (n *Node) startLeading(ctx context.Context) func() {
 	return func() { cancel(); <-done }
 }
 
+// snapshotBySize takes snapshots by bytes of log, as Raft itself counts only
+// entries and ours can be large.
 func (n *Node) snapshotBySize(ctx context.Context) {
-	threshold := int64(snapshotLogBytes)
+	threshold := n.cfg.SnapshotBytes
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {
@@ -328,13 +370,14 @@ func (n *Node) snapshotBySize(ctx context.Context) {
 			}
 			continue
 		}
-		meta, rc, err := f.Open()
-		if err != nil {
+		took := time.Since(start)
+		metas, err := n.snaps.List()
+		if err != nil || len(metas) == 0 {
 			continue
 		}
-		rc.Close()
-		threshold = max(snapshotLogBytes, meta.Size)
-		n.log.Info("snapshot", "bytes", meta.Size, "took", time.Since(start))
+		size := metas[0].Size // the newest
+		threshold = max(n.cfg.SnapshotBytes, size)
+		n.log.Info("snapshot", "bytes", size, "took", took)
 	}
 }
 

@@ -72,6 +72,10 @@ func runServer(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		cfg.MaxBytes, err = parseBytes(s)
 		return err
 	})
+	fs.Func("snapshot-every", "how much log to write between snapshots; with less, a restart is faster and the disk busier (default 64M)", func(s string) (err error) {
+		cfg.SnapshotBytes, err = parseBytes(s)
+		return err
+	})
 	cert := fs.String("tls-cert", "", "certificate file; with -tls-key, serves the API over TLS")
 	key := fs.String("tls-key", "", "private key file")
 	raftCA := fs.String("raft-ca", "", "CA file; with -raft-cert and -raft-key, nodes talk over mutual TLS (see 'retsu certs')")

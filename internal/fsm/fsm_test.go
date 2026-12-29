@@ -43,9 +43,33 @@ func (h *h) config(c *pb.QueueConfig) {
 	h.do(&pb.Op{Op: &pb.Op_PutQueue{PutQueue: &pb.PutQueueRequest{Name: "q", Config: c}}})
 }
 
+// dump writes a snapshot of either kind.
+func dump(t testing.TB, f *FSM) []byte {
+	t.Helper()
+	s, err := f.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Release()
+	var buf bytes.Buffer
+	if err := s.(interface{ write(io.Writer) error }).write(&buf); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func (h *h) job(id uint64) *pb.Job {
+	h.Helper()
+	j, err := h.f.Job(id)
+	if err != nil {
+		h.Fatal(err)
+	}
+	return j
+}
+
 func (h *h) wantState(id uint64, s pb.JobState) {
 	h.Helper()
-	if got := h.f.Job(id).GetState(); got != s {
+	if got := h.job(id).GetState(); got != s {
 		h.Fatalf("job %d is %v, want %v", id, got, s)
 	}
 }
@@ -80,7 +104,7 @@ func TestExpiredLeaseIsFenced(t *testing.T) {
 	if h.settle(first, pb.Settlement_ACTION_ACK, 0) {
 		t.Fatal("stale token accepted")
 	}
-	if !h.settle(second, pb.Settlement_ACTION_ACK, 0) || h.f.Job(1) != nil {
+	if !h.settle(second, pb.Settlement_ACTION_ACK, 0) || h.job(1) != nil {
 		t.Fatal("current token rejected")
 	}
 }
@@ -112,14 +136,14 @@ func TestRetryThenDeadThenRequeue(t *testing.T) {
 		h.settle(j[0], pb.Settlement_ACTION_NACK, 0)
 		if attempt < 2 {
 			h.wantState(1, pb.JobState_JOB_STATE_SCHEDULED)
-			if d := h.f.Job(1).DueMs - h.now; d < 50 || d >= 150 {
+			if d := h.job(1).DueMs - h.now; d < 50 || d >= 150 {
 				t.Fatalf("backoff %dms out of range", d)
 			}
 		}
 		h.now += 150
 	}
 	h.wantState(1, pb.JobState_JOB_STATE_DEAD)
-	if h.f.Job(1).LastError != "boom" {
+	if h.job(1).LastError != "boom" {
 		t.Fatal("error not kept")
 	}
 	h.do(&pb.Op{Op: &pb.Op_RequeueDead{RequeueDead: &pb.DeadRequest{Queue: "q"}}})
@@ -131,7 +155,7 @@ func TestRetryThenDeadThenRequeue(t *testing.T) {
 	h.wantState(1, pb.JobState_JOB_STATE_DEAD)
 	h.now += 5000
 	h.do(&pb.Op{Op: &pb.Op_Tick{}})
-	if h.f.Job(1) != nil {
+	if h.job(1) != nil {
 		t.Fatal("dead job outlived retention")
 	}
 }
@@ -406,17 +430,13 @@ func TestOldNodeStopsAtNewerVersion(t *testing.T) {
 func TestOldNodeRefusesNewerSnapshot(t *testing.T) {
 	h := newH(t)
 	h.do(&pb.Op{Op: &pb.Op_SetVersion{SetVersion: 1}})
-	s, _ := h.f.Snapshot()
-	var buf bytes.Buffer
-	if err := s.(*snapshot).write(&buf); err != nil {
-		t.Fatal(err)
-	}
+	b := dump(t, h.f)
 	old, same := New(nil), New(nil)
 	old.MaxVersion = 0
-	if err := old.Restore(io.NopCloser(bytes.NewReader(buf.Bytes()))); err == nil {
+	if err := old.Restore(io.NopCloser(bytes.NewReader(b))); err == nil {
 		t.Error("restored a snapshot from a newer version")
 	}
-	if err := same.Restore(io.NopCloser(&buf)); err != nil || same.Version() != 1 {
+	if err := same.Restore(io.NopCloser(bytes.NewReader(b))); err != nil || same.Version() != 1 {
 		t.Errorf("restored version %d, %v", same.Version(), err)
 	}
 }
@@ -444,7 +464,8 @@ func TestListJobs(t *testing.T) {
 		}
 	}
 	list := func(s pb.JobState, after uint64, limit uint32) (ids []uint64) {
-		for _, j := range h.f.ListJobs(&pb.ListJobsRequest{Queue: "q", State: s, AfterId: after, Limit: limit}) {
+		jobs, _ := h.f.ListJobs(&pb.ListJobsRequest{Queue: "q", State: s, AfterId: after, Limit: limit}, 1<<20)
+		for _, j := range jobs {
 			ids = append(ids, j.Id)
 		}
 		return ids
@@ -474,15 +495,11 @@ func TestTruncatedSnapshotIsRejected(t *testing.T) {
 	for range 100 {
 		h.enqueue(&pb.NewJob{Queue: "q", Payload: []byte("hello")})
 	}
-	s, _ := h.f.Snapshot()
-	var buf bytes.Buffer
-	if err := s.(*snapshot).write(&buf); err != nil {
-		t.Fatal(err)
-	}
+	b := dump(t, h.f)
 	before, _ := h.f.Hash()
-	for _, n := range []int{0, 1, buf.Len() / 2, buf.Len() - 1} {
-		if err := h.f.Restore(io.NopCloser(bytes.NewReader(buf.Bytes()[:n]))); err == nil {
-			t.Fatalf("accepted %d of %d bytes", n, buf.Len())
+	for _, n := range []int{0, 1, len(b) / 2, len(b) - 1} {
+		if err := h.f.Restore(io.NopCloser(bytes.NewReader(b[:n]))); err == nil {
+			t.Fatalf("accepted %d of %d bytes", n, len(b))
 		}
 	}
 	if after, _ := h.f.Hash(); after != before {
@@ -508,7 +525,11 @@ func TestReplicasConverge(t *testing.T) {
 				}
 				cmd := &pb.Command{NowMs: now - r.Int64N(50)}
 				for range 1 + r.IntN(4) {
-					cmd.Ops = append(cmd.Ops, randomOp(r, now, &held))
+					op := randomOp(r, now, &held)
+					if v, ok := op.Op.(*pb.Op_SetVersion); ok && seed%2 == 0 {
+						v.SetVersion = min(v.SetVersion, SpillVersion-1) // older snapshots
+					}
+					cmd.Ops = append(cmd.Ops, op)
 				}
 				ra, rb := a.ApplyCommand(cmd), b.ApplyCommand(proto.Clone(cmd).(*pb.Command))
 				for i := range ra {
@@ -520,13 +541,9 @@ func TestReplicasConverge(t *testing.T) {
 					}
 				}
 				if r.IntN(50) == 0 {
-					s, _ := b.Snapshot()
-					var buf bytes.Buffer
-					if err := s.(*snapshot).write(&buf); err != nil {
-						t.Fatal(err)
-					}
+					s := dump(t, b)
 					b = New(nil)
-					if err := b.Restore(io.NopCloser(&buf)); err != nil {
+					if err := b.Restore(io.NopCloser(bytes.NewReader(s))); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -599,16 +616,16 @@ func randomOp(r *rand.Rand, now int64, held *[]*pb.LeasedJob) *pb.Op {
 func check(t *testing.T, f *FSM) {
 	t.Helper()
 	counts := map[*queue]*[5]uint64{}
-	timers, bytes := 0, int64(0)
+	timers, size := 0, Size{}
 	for _, q := range f.queues {
 		counts[q] = &[5]uint64{}
-		bytes += queueOverhead
+		size.Records += queueOverhead
 		for _, u := range q.uniq {
-			bytes += u.size()
+			size.Records += u.size()
 		}
 	}
 	for id, j := range f.jobs {
-		bytes += j.size()
+		size = size.Plus(j.size())
 		if id != j.id || j.state == pb.JobState_JOB_STATE_UNSPECIFIED {
 			t.Fatalf("bad job %d: %+v", id, j)
 		}
@@ -646,8 +663,8 @@ func check(t *testing.T, f *FSM) {
 			}
 		}
 	}
-	if bytes != f.bytes {
-		t.Fatalf("counted %d bytes, want %d", f.bytes, bytes)
+	if size != f.usage.Size {
+		t.Fatalf("counted %+v, want %+v", f.usage.Size, size)
 	}
 	if timers != len(f.jobTimers.items) {
 		t.Fatalf("%d timers, want %d", len(f.jobTimers.items), timers)

@@ -488,7 +488,14 @@ type SnapshotRecord struct {
 	//	*SnapshotRecord_Node
 	//	*SnapshotRecord_Unique
 	//	*SnapshotRecord_EndCount
-	Record        isSnapshotRecord_Record `protobuf_oneof:"record"`
+	Record isSnapshotRecord_Record `protobuf_oneof:"record"`
+	// These go with a ready or stored job, from cluster version 2.
+	//
+	// Of the ready jobs of a priority, the one with the lowest order is leased
+	// first. Without it they are in that order already.
+	Order uint64 `protobuf:"varint,9,opt,name=order,proto3" json:"order,omitempty"`
+	// Stands in for the payload in a snapshot that a node keeps for itself.
+	Stored        *StoredPayload `protobuf:"bytes,10,opt,name=stored,proto3" json:"stored,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -602,6 +609,20 @@ func (x *SnapshotRecord) GetEndCount() uint64 {
 	return 0
 }
 
+func (x *SnapshotRecord) GetOrder() uint64 {
+	if x != nil {
+		return x.Order
+	}
+	return 0
+}
+
+func (x *SnapshotRecord) GetStored() *StoredPayload {
+	if x != nil {
+		return x.Stored
+	}
+	return nil
+}
+
 type isSnapshotRecord_Record interface {
 	isSnapshotRecord_Record()
 }
@@ -655,19 +676,136 @@ func (*SnapshotRecord_Unique) isSnapshotRecord_Record() {}
 
 func (*SnapshotRecord_EndCount) isSnapshotRecord_Record() {}
 
+// StoredPayload is where a node has put a payload. It means nothing to others.
+type StoredPayload struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	File          uint32                 `protobuf:"varint,1,opt,name=file,proto3" json:"file,omitempty"`
+	Offset        uint32                 `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
+	Length        uint32                 `protobuf:"varint,3,opt,name=length,proto3" json:"length,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StoredPayload) Reset() {
+	*x = StoredPayload{}
+	mi := &file_retsu_v1_raft_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StoredPayload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StoredPayload) ProtoMessage() {}
+
+func (x *StoredPayload) ProtoReflect() protoreflect.Message {
+	mi := &file_retsu_v1_raft_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StoredPayload.ProtoReflect.Descriptor instead.
+func (*StoredPayload) Descriptor() ([]byte, []int) {
+	return file_retsu_v1_raft_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *StoredPayload) GetFile() uint32 {
+	if x != nil {
+		return x.File
+	}
+	return 0
+}
+
+func (x *StoredPayload) GetOffset() uint32 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *StoredPayload) GetLength() uint32 {
+	if x != nil {
+		return x.Length
+	}
+	return 0
+}
+
+// SnapshotFooter comes after the end of a snapshot that refers to payload files.
+type SnapshotFooter struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// How long the snapshot is with the payloads in it, as sent to other nodes.
+	FullSize int64 `protobuf:"varint,1,opt,name=full_size,json=fullSize,proto3" json:"full_size,omitempty"`
+	// The files it refers to.
+	Files         []uint32 `protobuf:"varint,2,rep,packed,name=files,proto3" json:"files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SnapshotFooter) Reset() {
+	*x = SnapshotFooter{}
+	mi := &file_retsu_v1_raft_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SnapshotFooter) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SnapshotFooter) ProtoMessage() {}
+
+func (x *SnapshotFooter) ProtoReflect() protoreflect.Message {
+	mi := &file_retsu_v1_raft_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SnapshotFooter.ProtoReflect.Descriptor instead.
+func (*SnapshotFooter) Descriptor() ([]byte, []int) {
+	return file_retsu_v1_raft_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *SnapshotFooter) GetFullSize() int64 {
+	if x != nil {
+		return x.FullSize
+	}
+	return 0
+}
+
+func (x *SnapshotFooter) GetFiles() []uint32 {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
 type SnapshotHeader struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	NowMs         int64                  `protobuf:"varint,1,opt,name=now_ms,json=nowMs,proto3" json:"now_ms,omitempty"`
 	NextId        uint64                 `protobuf:"varint,2,opt,name=next_id,json=nextId,proto3" json:"next_id,omitempty"`
 	NextToken     uint64                 `protobuf:"varint,3,opt,name=next_token,json=nextToken,proto3" json:"next_token,omitempty"`
 	Version       uint32                 `protobuf:"varint,4,opt,name=version,proto3" json:"version,omitempty"`
+	NextOrder     uint64                 `protobuf:"varint,5,opt,name=next_order,json=nextOrder,proto3" json:"next_order,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SnapshotHeader) Reset() {
 	*x = SnapshotHeader{}
-	mi := &file_retsu_v1_raft_proto_msgTypes[5]
+	mi := &file_retsu_v1_raft_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -679,7 +817,7 @@ func (x *SnapshotHeader) String() string {
 func (*SnapshotHeader) ProtoMessage() {}
 
 func (x *SnapshotHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_raft_proto_msgTypes[5]
+	mi := &file_retsu_v1_raft_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -692,7 +830,7 @@ func (x *SnapshotHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SnapshotHeader.ProtoReflect.Descriptor instead.
 func (*SnapshotHeader) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_raft_proto_rawDescGZIP(), []int{5}
+	return file_retsu_v1_raft_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SnapshotHeader) GetNowMs() int64 {
@@ -723,6 +861,13 @@ func (x *SnapshotHeader) GetVersion() uint32 {
 	return 0
 }
 
+func (x *SnapshotHeader) GetNextOrder() uint64 {
+	if x != nil {
+		return x.NextOrder
+	}
+	return 0
+}
+
 type SnapshotUnique struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Queue         string                 `protobuf:"bytes,1,opt,name=queue,proto3" json:"queue,omitempty"`
@@ -735,7 +880,7 @@ type SnapshotUnique struct {
 
 func (x *SnapshotUnique) Reset() {
 	*x = SnapshotUnique{}
-	mi := &file_retsu_v1_raft_proto_msgTypes[6]
+	mi := &file_retsu_v1_raft_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -747,7 +892,7 @@ func (x *SnapshotUnique) String() string {
 func (*SnapshotUnique) ProtoMessage() {}
 
 func (x *SnapshotUnique) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_raft_proto_msgTypes[6]
+	mi := &file_retsu_v1_raft_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -760,7 +905,7 @@ func (x *SnapshotUnique) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SnapshotUnique.ProtoReflect.Descriptor instead.
 func (*SnapshotUnique) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_raft_proto_rawDescGZIP(), []int{6}
+	return file_retsu_v1_raft_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SnapshotUnique) GetQueue() string {
@@ -803,7 +948,7 @@ type SnapshotSession struct {
 
 func (x *SnapshotSession) Reset() {
 	*x = SnapshotSession{}
-	mi := &file_retsu_v1_raft_proto_msgTypes[7]
+	mi := &file_retsu_v1_raft_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -815,7 +960,7 @@ func (x *SnapshotSession) String() string {
 func (*SnapshotSession) ProtoMessage() {}
 
 func (x *SnapshotSession) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_raft_proto_msgTypes[7]
+	mi := &file_retsu_v1_raft_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -828,7 +973,7 @@ func (x *SnapshotSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SnapshotSession.ProtoReflect.Descriptor instead.
 func (*SnapshotSession) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_raft_proto_rawDescGZIP(), []int{7}
+	return file_retsu_v1_raft_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SnapshotSession) GetClientId() uint64 {
@@ -873,7 +1018,7 @@ type SnapshotReply struct {
 
 func (x *SnapshotReply) Reset() {
 	*x = SnapshotReply{}
-	mi := &file_retsu_v1_raft_proto_msgTypes[8]
+	mi := &file_retsu_v1_raft_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -885,7 +1030,7 @@ func (x *SnapshotReply) String() string {
 func (*SnapshotReply) ProtoMessage() {}
 
 func (x *SnapshotReply) ProtoReflect() protoreflect.Message {
-	mi := &file_retsu_v1_raft_proto_msgTypes[8]
+	mi := &file_retsu_v1_raft_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -898,7 +1043,7 @@ func (x *SnapshotReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SnapshotReply.ProtoReflect.Descriptor instead.
 func (*SnapshotReply) Descriptor() ([]byte, []int) {
-	return file_retsu_v1_raft_proto_rawDescGZIP(), []int{8}
+	return file_retsu_v1_raft_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SnapshotReply) GetSeq() uint64 {
@@ -983,7 +1128,7 @@ const file_retsu_v1_raft_proto_rawDesc = "" +
 	"\fFireSchedule\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x13\n" +
 	"\x05at_ms\x18\x02 \x01(\x03R\x04atMs\x12\x17\n" +
-	"\anext_ms\x18\x03 \x01(\x03R\x06nextMs\"\x80\x03\n" +
+	"\anext_ms\x18\x03 \x01(\x03R\x06nextMs\"\xc7\x03\n" +
 	"\x0eSnapshotRecord\x122\n" +
 	"\x06header\x18\x01 \x01(\v2\x18.retsu.v1.SnapshotHeaderH\x00R\x06header\x12+\n" +
 	"\x05queue\x18\x02 \x01(\v2\x13.retsu.v1.QueueInfoH\x00R\x05queue\x12!\n" +
@@ -992,14 +1137,26 @@ const file_retsu_v1_raft_proto_rawDesc = "" +
 	"\asession\x18\x05 \x01(\v2\x19.retsu.v1.SnapshotSessionH\x00R\asession\x12$\n" +
 	"\x04node\x18\x06 \x01(\v2\x0e.retsu.v1.NodeH\x00R\x04node\x122\n" +
 	"\x06unique\x18\a \x01(\v2\x18.retsu.v1.SnapshotUniqueH\x00R\x06unique\x12\x1d\n" +
-	"\tend_count\x18\b \x01(\x04H\x00R\bendCountB\b\n" +
-	"\x06record\"y\n" +
+	"\tend_count\x18\b \x01(\x04H\x00R\bendCount\x12\x14\n" +
+	"\x05order\x18\t \x01(\x04R\x05order\x12/\n" +
+	"\x06stored\x18\n" +
+	" \x01(\v2\x17.retsu.v1.StoredPayloadR\x06storedB\b\n" +
+	"\x06record\"S\n" +
+	"\rStoredPayload\x12\x12\n" +
+	"\x04file\x18\x01 \x01(\rR\x04file\x12\x16\n" +
+	"\x06offset\x18\x02 \x01(\rR\x06offset\x12\x16\n" +
+	"\x06length\x18\x03 \x01(\rR\x06length\"C\n" +
+	"\x0eSnapshotFooter\x12\x1b\n" +
+	"\tfull_size\x18\x01 \x01(\x03R\bfullSize\x12\x14\n" +
+	"\x05files\x18\x02 \x03(\rR\x05files\"\x98\x01\n" +
 	"\x0eSnapshotHeader\x12\x15\n" +
 	"\x06now_ms\x18\x01 \x01(\x03R\x05nowMs\x12\x17\n" +
 	"\anext_id\x18\x02 \x01(\x04R\x06nextId\x12\x1d\n" +
 	"\n" +
 	"next_token\x18\x03 \x01(\x04R\tnextToken\x12\x18\n" +
-	"\aversion\x18\x04 \x01(\rR\aversion\"j\n" +
+	"\aversion\x18\x04 \x01(\rR\aversion\x12\x1d\n" +
+	"\n" +
+	"next_order\x18\x05 \x01(\x04R\tnextOrder\"j\n" +
 	"\x0eSnapshotUnique\x12\x14\n" +
 	"\x05queue\x18\x01 \x01(\tR\x05queue\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x15\n" +
@@ -1029,62 +1186,65 @@ func file_retsu_v1_raft_proto_rawDescGZIP() []byte {
 	return file_retsu_v1_raft_proto_rawDescData
 }
 
-var file_retsu_v1_raft_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_retsu_v1_raft_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_retsu_v1_raft_proto_goTypes = []any{
 	(*Command)(nil),               // 0: retsu.v1.Command
 	(*Op)(nil),                    // 1: retsu.v1.Op
 	(*Tick)(nil),                  // 2: retsu.v1.Tick
 	(*FireSchedule)(nil),          // 3: retsu.v1.FireSchedule
 	(*SnapshotRecord)(nil),        // 4: retsu.v1.SnapshotRecord
-	(*SnapshotHeader)(nil),        // 5: retsu.v1.SnapshotHeader
-	(*SnapshotUnique)(nil),        // 6: retsu.v1.SnapshotUnique
-	(*SnapshotSession)(nil),       // 7: retsu.v1.SnapshotSession
-	(*SnapshotReply)(nil),         // 8: retsu.v1.SnapshotReply
-	(*EnqueueRequest)(nil),        // 9: retsu.v1.EnqueueRequest
-	(*LeaseRequest)(nil),          // 10: retsu.v1.LeaseRequest
-	(*SettleRequest)(nil),         // 11: retsu.v1.SettleRequest
-	(*CancelJobRequest)(nil),      // 12: retsu.v1.CancelJobRequest
-	(*PutQueueRequest)(nil),       // 13: retsu.v1.PutQueueRequest
-	(*DeadRequest)(nil),           // 14: retsu.v1.DeadRequest
-	(*Schedule)(nil),              // 15: retsu.v1.Schedule
-	(*DeleteScheduleRequest)(nil), // 16: retsu.v1.DeleteScheduleRequest
-	(*Node)(nil),                  // 17: retsu.v1.Node
-	(*DeleteQueueRequest)(nil),    // 18: retsu.v1.DeleteQueueRequest
-	(*QueueInfo)(nil),             // 19: retsu.v1.QueueInfo
-	(*Job)(nil),                   // 20: retsu.v1.Job
-	(*EnqueueResponse)(nil),       // 21: retsu.v1.EnqueueResponse
-	(*SettleResponse)(nil),        // 22: retsu.v1.SettleResponse
+	(*StoredPayload)(nil),         // 5: retsu.v1.StoredPayload
+	(*SnapshotFooter)(nil),        // 6: retsu.v1.SnapshotFooter
+	(*SnapshotHeader)(nil),        // 7: retsu.v1.SnapshotHeader
+	(*SnapshotUnique)(nil),        // 8: retsu.v1.SnapshotUnique
+	(*SnapshotSession)(nil),       // 9: retsu.v1.SnapshotSession
+	(*SnapshotReply)(nil),         // 10: retsu.v1.SnapshotReply
+	(*EnqueueRequest)(nil),        // 11: retsu.v1.EnqueueRequest
+	(*LeaseRequest)(nil),          // 12: retsu.v1.LeaseRequest
+	(*SettleRequest)(nil),         // 13: retsu.v1.SettleRequest
+	(*CancelJobRequest)(nil),      // 14: retsu.v1.CancelJobRequest
+	(*PutQueueRequest)(nil),       // 15: retsu.v1.PutQueueRequest
+	(*DeadRequest)(nil),           // 16: retsu.v1.DeadRequest
+	(*Schedule)(nil),              // 17: retsu.v1.Schedule
+	(*DeleteScheduleRequest)(nil), // 18: retsu.v1.DeleteScheduleRequest
+	(*Node)(nil),                  // 19: retsu.v1.Node
+	(*DeleteQueueRequest)(nil),    // 20: retsu.v1.DeleteQueueRequest
+	(*QueueInfo)(nil),             // 21: retsu.v1.QueueInfo
+	(*Job)(nil),                   // 22: retsu.v1.Job
+	(*EnqueueResponse)(nil),       // 23: retsu.v1.EnqueueResponse
+	(*SettleResponse)(nil),        // 24: retsu.v1.SettleResponse
 }
 var file_retsu_v1_raft_proto_depIdxs = []int32{
 	1,  // 0: retsu.v1.Command.ops:type_name -> retsu.v1.Op
-	9,  // 1: retsu.v1.Op.enqueue:type_name -> retsu.v1.EnqueueRequest
-	10, // 2: retsu.v1.Op.lease:type_name -> retsu.v1.LeaseRequest
-	11, // 3: retsu.v1.Op.settle:type_name -> retsu.v1.SettleRequest
-	12, // 4: retsu.v1.Op.cancel:type_name -> retsu.v1.CancelJobRequest
-	13, // 5: retsu.v1.Op.put_queue:type_name -> retsu.v1.PutQueueRequest
-	14, // 6: retsu.v1.Op.requeue_dead:type_name -> retsu.v1.DeadRequest
-	14, // 7: retsu.v1.Op.purge_dead:type_name -> retsu.v1.DeadRequest
-	15, // 8: retsu.v1.Op.put_schedule:type_name -> retsu.v1.Schedule
-	16, // 9: retsu.v1.Op.delete_schedule:type_name -> retsu.v1.DeleteScheduleRequest
+	11, // 1: retsu.v1.Op.enqueue:type_name -> retsu.v1.EnqueueRequest
+	12, // 2: retsu.v1.Op.lease:type_name -> retsu.v1.LeaseRequest
+	13, // 3: retsu.v1.Op.settle:type_name -> retsu.v1.SettleRequest
+	14, // 4: retsu.v1.Op.cancel:type_name -> retsu.v1.CancelJobRequest
+	15, // 5: retsu.v1.Op.put_queue:type_name -> retsu.v1.PutQueueRequest
+	16, // 6: retsu.v1.Op.requeue_dead:type_name -> retsu.v1.DeadRequest
+	16, // 7: retsu.v1.Op.purge_dead:type_name -> retsu.v1.DeadRequest
+	17, // 8: retsu.v1.Op.put_schedule:type_name -> retsu.v1.Schedule
+	18, // 9: retsu.v1.Op.delete_schedule:type_name -> retsu.v1.DeleteScheduleRequest
 	3,  // 10: retsu.v1.Op.fire:type_name -> retsu.v1.FireSchedule
 	2,  // 11: retsu.v1.Op.tick:type_name -> retsu.v1.Tick
-	17, // 12: retsu.v1.Op.put_node:type_name -> retsu.v1.Node
-	18, // 13: retsu.v1.Op.delete_queue:type_name -> retsu.v1.DeleteQueueRequest
-	5,  // 14: retsu.v1.SnapshotRecord.header:type_name -> retsu.v1.SnapshotHeader
-	19, // 15: retsu.v1.SnapshotRecord.queue:type_name -> retsu.v1.QueueInfo
-	20, // 16: retsu.v1.SnapshotRecord.job:type_name -> retsu.v1.Job
-	15, // 17: retsu.v1.SnapshotRecord.schedule:type_name -> retsu.v1.Schedule
-	7,  // 18: retsu.v1.SnapshotRecord.session:type_name -> retsu.v1.SnapshotSession
-	17, // 19: retsu.v1.SnapshotRecord.node:type_name -> retsu.v1.Node
-	6,  // 20: retsu.v1.SnapshotRecord.unique:type_name -> retsu.v1.SnapshotUnique
-	8,  // 21: retsu.v1.SnapshotSession.replies:type_name -> retsu.v1.SnapshotReply
-	21, // 22: retsu.v1.SnapshotReply.enqueue:type_name -> retsu.v1.EnqueueResponse
-	22, // 23: retsu.v1.SnapshotReply.settle:type_name -> retsu.v1.SettleResponse
-	24, // [24:24] is the sub-list for method output_type
-	24, // [24:24] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	19, // 12: retsu.v1.Op.put_node:type_name -> retsu.v1.Node
+	20, // 13: retsu.v1.Op.delete_queue:type_name -> retsu.v1.DeleteQueueRequest
+	7,  // 14: retsu.v1.SnapshotRecord.header:type_name -> retsu.v1.SnapshotHeader
+	21, // 15: retsu.v1.SnapshotRecord.queue:type_name -> retsu.v1.QueueInfo
+	22, // 16: retsu.v1.SnapshotRecord.job:type_name -> retsu.v1.Job
+	17, // 17: retsu.v1.SnapshotRecord.schedule:type_name -> retsu.v1.Schedule
+	9,  // 18: retsu.v1.SnapshotRecord.session:type_name -> retsu.v1.SnapshotSession
+	19, // 19: retsu.v1.SnapshotRecord.node:type_name -> retsu.v1.Node
+	8,  // 20: retsu.v1.SnapshotRecord.unique:type_name -> retsu.v1.SnapshotUnique
+	5,  // 21: retsu.v1.SnapshotRecord.stored:type_name -> retsu.v1.StoredPayload
+	10, // 22: retsu.v1.SnapshotSession.replies:type_name -> retsu.v1.SnapshotReply
+	23, // 23: retsu.v1.SnapshotReply.enqueue:type_name -> retsu.v1.EnqueueResponse
+	24, // 24: retsu.v1.SnapshotReply.settle:type_name -> retsu.v1.SettleResponse
+	25, // [25:25] is the sub-list for method output_type
+	25, // [25:25] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_retsu_v1_raft_proto_init() }
@@ -1120,7 +1280,7 @@ func file_retsu_v1_raft_proto_init() {
 		(*SnapshotRecord_Unique)(nil),
 		(*SnapshotRecord_EndCount)(nil),
 	}
-	file_retsu_v1_raft_proto_msgTypes[8].OneofWrappers = []any{
+	file_retsu_v1_raft_proto_msgTypes[10].OneofWrappers = []any{
 		(*SnapshotReply_Enqueue)(nil),
 		(*SnapshotReply_Settle)(nil),
 	}
@@ -1130,7 +1290,7 @@ func file_retsu_v1_raft_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_retsu_v1_raft_proto_rawDesc), len(file_retsu_v1_raft_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

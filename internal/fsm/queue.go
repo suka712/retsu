@@ -1,6 +1,9 @@
 package fsm
 
-import pb "github.com/suka712/retsu/api/retsuv1"
+import (
+	pb "github.com/suka712/retsu/api/retsuv1"
+	"github.com/suka712/retsu/internal/payload"
+)
 
 const (
 	// Priorities is the number of priority levels.
@@ -16,15 +19,18 @@ type job struct {
 	timer       // lease expiry, scheduled time or dead-letter purge time
 	q           *queue
 	kind        string
-	payload     []byte
+	payload     []byte      // nil if it is only on disk
+	ref         payload.Ref // where it is on disk, if it is
 	uniq        *unique
 	lastError   string
 	worker      string
 	schedule    string
 	enqueuedAt  int64
 	token       uint64
+	order       uint64 // among ready jobs
 	attempt     uint32
 	maxAttempts uint32
+	gen         uint32 // the last snapshot that needs nothing more of this job
 	priority    uint8
 	state       pb.JobState // unspecified once the job has been removed
 }
@@ -35,7 +41,8 @@ type unique struct {
 	key   string
 	until int64
 	jobID uint64
-	live  bool // the job still holds the key regardless of until
+	gen   uint32 // as in job
+	live  bool   // the job still holds the key regardless of until
 }
 
 type queue struct {
@@ -168,4 +175,19 @@ func (d *deque) each(f func(*job)) {
 	for i := range d.n {
 		f(d.buf[(d.head+i)&(len(d.buf)-1)])
 	}
+}
+
+// drop removes the entries that gone picks.
+func (d *deque) drop(gone func(*job) bool) {
+	size := 8
+	for size < d.n {
+		size *= 2
+	}
+	kept := deque{buf: make([]*job, size)}
+	d.each(func(j *job) {
+		if !gone(j) {
+			kept.pushBack(j)
+		}
+	})
+	*d = kept
 }

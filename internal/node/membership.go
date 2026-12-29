@@ -57,8 +57,8 @@ func (n *Node) AddNode(ctx context.Context, p *pb.Node) error {
 			return fmt.Errorf("the node at %s is %s, not %s", p.RaftAddr, h.Id, p.Id)
 		case h.Version < runs:
 			return fmt.Errorf("the cluster runs at version %d and %s supports only %d; upgrade it first", runs, p.Id, h.Version)
-		case h.MaxBytes > 0 && h.MaxBytes < n.fsm.Bytes():
-			return fmt.Errorf("%s allows jobs %d MiB of memory, but they already take up %d MiB", p.Id, h.MaxBytes>>20, n.fsm.Bytes()>>20)
+		case h.MaxBytes > 0 && h.MaxBytes < n.memory(n.fsm.Size(), h.MaxBytes):
+			return fmt.Errorf("%s allows jobs %d MiB of memory, but they would take up %d MiB", p.Id, h.MaxBytes>>20, n.memory(n.fsm.Size(), h.MaxBytes)>>20)
 		}
 	}
 	if err := add(raft.ServerID(p.Id), raft.ServerAddress(p.RaftAddr), 0, membershipTimeout).Error(); err != nil {

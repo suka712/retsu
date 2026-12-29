@@ -171,7 +171,9 @@ func (p *processes) checkTotals() {
 
 func TestProcessFaults(t *testing.T) {
 	t.Parallel()
-	p := startProcesses(t, 3, "-election-timeout", "300ms")
+	// Little memory and many snapshots, so that payloads go through files too. Until
+	// the cluster version is raised, which faults can put off, all must fit.
+	p := startProcesses(t, 3, "-election-timeout", "300ms", "-max-memory", "4M", "-snapshot-every", "64K")
 	p.leader()
 	w := startWorkload(t, p.addrs)
 	hold := func(r *rand.Rand) { time.Sleep(300*time.Millisecond + time.Duration(r.IntN(1500))*time.Millisecond) }

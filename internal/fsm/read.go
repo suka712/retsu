@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	pb "github.com/suka712/retsu/api/retsuv1"
+	"github.com/suka712/retsu/internal/payload"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -88,30 +89,67 @@ func (f *FSM) Nodes() map[string]*pb.Node {
 	return out
 }
 
-func (f *FSM) Job(id uint64) *pb.Job {
+// Job returns nil if there is no such job.
+func (f *FSM) Job(id uint64) (*pb.Job, error) {
+	var p page
 	f.mu.RLock()
-	defer f.mu.RUnlock()
 	if j := f.jobs[id]; j != nil {
-		return j.proto()
+		p.add(j)
+	}
+	f.mu.RUnlock()
+	if len(p.jobs) == 0 {
+		return nil, nil
+	}
+	return p.jobs[0], p.load(f.Disk)
+}
+
+// ListJobs returns up to r.Limit jobs, or fewer if they add up to maxBytes.
+func (f *FSM) ListJobs(r *pb.ListJobsRequest, maxBytes int) ([]*pb.Job, error) {
+	var p page
+	f.mu.RLock()
+	if q := f.queues[r.Queue]; q != nil && r.Limit > 0 {
+		q.index.each(r.State, r.AfterId, func(id uint64) bool {
+			p.add(f.jobs[id])
+			return len(p.jobs) < int(r.Limit) && p.size < maxBytes
+		})
+	}
+	f.mu.RUnlock()
+	return p.jobs, p.load(f.Disk)
+}
+
+// page is a list of jobs that are about to be sent to someone. Payloads on disk are
+// read once the state is no longer locked.
+type page struct {
+	jobs []*pb.Job
+	refs []payload.Ref
+	size int
+}
+
+func (p *page) add(j *job) {
+	m := j.proto()
+	p.jobs, p.refs = append(p.jobs, m), append(p.refs, j.ref)
+	p.size += proto.Size(m) + 16
+	if m.Payload == nil {
+		p.size += j.length()
+	}
+}
+
+func (p *page) load(d *Disk) error {
+	for i, m := range p.jobs {
+		if m.Payload != nil || p.refs[i].IsZero() {
+			continue
+		}
+		b, err := p.refs[i].Read()
+		if err != nil {
+			d.Fail(err)
+			return err
+		}
+		m.Payload = b
 	}
 	return nil
 }
 
-func (f *FSM) ListJobs(r *pb.ListJobsRequest) []*pb.Job {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-	q := f.queues[r.Queue]
-	if q == nil || r.Limit == 0 {
-		return nil
-	}
-	var out []*pb.Job
-	q.index.each(r.State, r.AfterId, func(id uint64) bool {
-		out = append(out, f.jobs[id].proto())
-		return len(out) < int(r.Limit)
-	})
-	return out
-}
-
+// proto leaves out the payload if it is only on disk.
 func (j *job) proto() *pb.Job {
 	p := &pb.Job{
 		Id: j.id, Queue: j.q.name, Kind: j.kind, Payload: j.payload,

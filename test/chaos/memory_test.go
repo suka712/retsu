@@ -51,8 +51,13 @@ func TestSmallestNodeSetsTheLimit(t *testing.T) {
 			}
 		}
 	}
-	if n := fill(); n < 5000 || c.members[0].node.FSM().Bytes() > limit {
-		t.Fatalf("full after %d jobs that take up %d bytes", n, c.members[0].node.FSM().Bytes())
+	n, small := fill(), c.members[0].node.FSM()
+	size, held := small.Size(), small.Held()
+	if size.Records+held > limit {
+		t.Errorf("%d jobs take up %d bytes of memory, over the limit of %d", n, size.Records+held, limit)
+	}
+	if size.Payloads < 2*limit {
+		t.Errorf("full with %d bytes of payloads; most should be on disk, so there is room for more", size.Payloads)
 	}
 
 	js, err := cl.Lease(ctx, "q", "w", 1000, time.Minute, 0)

@@ -9,37 +9,115 @@ const (
 	queueOverhead = 1024
 )
 
-func (j *job) size() int64 {
-	return int64(jobOverhead + len(j.payload) + len(j.kind) + len(j.schedule) + len(j.lastError))
+// smallPayload is the length up to which a payload always stays in memory. On disk
+// it would save little, as a job takes up several times that without it.
+const smallPayload = 64
+
+// Size is how much room jobs take up.
+type Size struct {
+	Records  int64 // always in memory
+	Payloads int64 // those that may be left on disk
+}
+
+func (s Size) Plus(t Size) Size { return Size{s.Records + t.Records, s.Payloads + t.Payloads} }
+
+// usage is the size of the state, and how much of its payloads is in memory.
+type usage struct {
+	Size
+	held   int64
+	recent deque // the jobs whose payloads those are, oldest first
+	stale  int   // entries of recent whose payload is no longer in memory
+}
+
+func (j *job) length() int {
+	if j.ref.IsZero() {
+		return len(j.payload)
+	}
+	return j.ref.Len()
+}
+
+func (j *job) size() (s Size) {
+	s.Records = int64(jobOverhead + len(j.kind) + len(j.schedule) + len(j.lastError))
+	s.add(j.length())
+	return s
+}
+
+func (s *Size) add(payload int) {
+	if payload <= smallPayload {
+		s.Records += int64(payload)
+	} else {
+		s.Payloads += int64(payload)
+	}
 }
 
 func (u *unique) size() int64 { return int64(keyOverhead + len(u.key)) }
 
 // SizeOf is what jobs will take up once added.
-func SizeOf(jobs ...*pb.NewJob) int64 {
-	n := int64(0)
+func SizeOf(jobs ...*pb.NewJob) (s Size) {
 	for _, j := range jobs {
-		n += int64(jobOverhead + len(j.Payload) + len(j.Kind))
+		s.Records += int64(jobOverhead + len(j.Kind))
+		s.add(len(j.Payload))
 		if j.UniqueKey != "" {
-			n += int64(keyOverhead + len(j.UniqueKey))
+			s.Records += int64(keyOverhead + len(j.UniqueKey))
 		}
 	}
-	return n
+	return s
 }
 
-// Bytes is about how much memory the jobs, keys and queues take up.
-func (f *FSM) Bytes() int64 {
+// Size is about how much room the jobs, keys and queues take up.
+func (f *FSM) Size() Size {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	return f.bytes
+	return f.usage.Size
+}
+
+// Held is how much of the payloads is in memory.
+func (f *FSM) Held() int64 {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.held
+}
+
+// count adds a new job to the usage.
+func (f *FSM) count(j *job) {
+	f.usage.Size = f.usage.Plus(j.size())
+	if j.payload != nil && j.length() > smallPayload {
+		f.held += int64(len(j.payload))
+		if f.Disk != nil {
+			f.recent.pushBack(j)
+		}
+	}
+}
+
+// uncount takes a job that is gone back out, along with its payload.
+func (f *FSM) uncount(j *job) {
+	s := j.size()
+	f.Records -= s.Records
+	f.Payloads -= s.Payloads
+	if j.payload != nil && j.length() > smallPayload {
+		f.held -= int64(len(j.payload))
+		if f.Disk != nil {
+			f.stale++
+		}
+	}
+	if !j.ref.IsZero() {
+		j.ref.Release()
+	}
+	j.payload, j.ref = nil, noRef
+	// Most jobs are done long before their payload would be moved out.
+	if f.stale > 1024 && f.stale > f.recent.n/2 {
+		f.recent.drop(func(j *job) bool { return j.payload == nil })
+		f.stale = 0
+	}
 }
 
 func (f *FSM) setError(j *job, msg string) {
-	f.bytes += int64(len(msg) - len(j.lastError))
+	f.Records += int64(len(msg) - len(j.lastError))
 	j.lastError = msg
 }
 
 func (f *FSM) dropKey(u *unique) {
+	f.beforeKey(u)
 	delete(u.q.uniq, u.key)
-	f.bytes -= u.size()
+	f.Records -= u.size()
 }

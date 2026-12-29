@@ -54,7 +54,10 @@ panel("timeseries", "Entries behind the leader", [
 panel("timeseries", "Memory", [
     ('process_resident_memory_bytes{job="retsu"}', "{{node}}"),
     ("max(retsu_jobs_bytes)", "jobs"), ("min(retsu_jobs_limit_bytes)", "limit on jobs")], 16, 8, unit="bytes",
-      desc="Every node holds every job in memory. Enqueues are refused once jobs reach the limit. macOS nodes may not report theirs.")
+      desc="Every node holds every job, less the payloads that are on disk. Enqueues are refused once jobs reach the limit. macOS nodes may not report theirs.")
+y = 28
+panel("timeseries", "Payloads", [
+    ("max(retsu_payloads_bytes)", "of all jobs"), ("retsu_payload_files_bytes", "{{node}} files")], 0, 12, unit="bytes")
 
 print(json.dumps({"uid": "retsu", "title": "Retsu", "schemaVersion": 41, "version": 1, "refresh": "30s",
                   "time": {"from": "now-24h", "to": "now"}, "timezone": "browser", "panels": panels}, indent=1))

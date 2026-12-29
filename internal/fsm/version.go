@@ -9,7 +9,8 @@ import pb "github.com/suka712/retsu/api/retsuv1"
 //	0  before nodes told each other their version
 //	1  set_version, delete_queue, QueueConfig.max_jobs; the leader writes the
 //	   time that a majority agrees on
-const Version = 1
+//	2  snapshots give the order of ready jobs, and payloads may be left on disk
+const Version = 2
 
 // Needs returns the cluster version that op needs.
 func Needs(op *pb.Op) uint32 {

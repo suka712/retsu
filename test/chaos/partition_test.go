@@ -70,6 +70,9 @@ func startClusterOn(t testing.TB, wire *network, size int, tune func(i int, cfg 
 			ID: p.ID, DataDir: t.TempDir(), RaftAddr: p.RaftAddr, APIAddr: p.APIAddr,
 			Peers: peers, ElectionTimeout: 300 * time.Millisecond, Logger: logger,
 			SegmentSize: 4 << 20, // small: exercises rotation, and spares a RAM-backed /tmp
+			// Likewise, a snapshot every second or so, some of them sent to nodes that
+			// fell behind.
+			SnapshotBytes: 32 << 10, TrailingLogs: 64,
 		}}
 		if tune != nil {
 			tune(i, &m.cfg)
@@ -198,7 +201,10 @@ func (c *cluster) checkConverged() {
 func TestPartitions(t *testing.T) {
 	t.Parallel()
 	clocks := make(skewed, 5)
-	c := startCluster(t, 5, clocks.tune)
+	c := startCluster(t, 5, func(i int, cfg *node.Config) {
+		clocks.tune(i, cfg)
+		cfg.MaxBytes = 4 << 20 // half of the payloads go to disk
+	})
 	c.leader()
 	w := startWorkload(t, c.addrs())
 	hold := func(r *rand.Rand) { time.Sleep(500*time.Millisecond + time.Duration(r.IntN(1500))*time.Millisecond) }

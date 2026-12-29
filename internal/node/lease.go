@@ -189,7 +189,7 @@ func (n *Node) awaitLease(ctx context.Context, p *proposal) (*pb.LeaseResponse, 
 		if res.Err != nil {
 			return nil, res.Err
 		}
-		return res.Msg.(*pb.LeaseResponse), nil
+		return res.Msg.(*pb.LeaseResponse), n.fsm.Load(res)
 	case <-n.batch.stopped:
 		return nil, ErrUncertain
 	case <-ctx.Done():
