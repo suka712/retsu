@@ -27,6 +27,7 @@ const usage = `retsu is a distributed job queue.
   retsu queues    show queues
   retsu queue     set a queue's policy, or delete it
   retsu jobs      list a queue's jobs
+  retsu job       show one job
   retsu cancel    remove a job
   retsu requeue   retry dead jobs
   retsu purge     delete dead jobs
@@ -45,7 +46,7 @@ type command func(ctx context.Context, fs *flag.FlagSet, args []string) error
 
 var commands = map[string]command{
 	"server": runServer, "bench": runBench, "certs": certs,
-	"enqueue": enqueue, "queues": queues, "queue": queue, "jobs": jobs, "cancel": cancel,
+	"enqueue": enqueue, "queues": queues, "queue": queue, "jobs": jobs, "job": job, "cancel": cancel,
 	"requeue": requeue, "purge": purge, "schedules": schedules, "schedule": schedule, "cluster": cluster,
 }
 
@@ -118,12 +119,26 @@ func jobFlags(fs *flag.FlagSet) func() (retsu.Job, error) {
 func enqueue(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	job := jobFlags(fs)
 	delay := fs.Duration("delay", 0, "hold the job back this long")
+	var after []uint64
+	fs.Func("after", "ids of jobs that have to finish first, such as 12,13", func(s string) (err error) {
+		after, err = ids(strings.Split(s, ","))
+		return err
+	})
+	var whenDead retsu.WhenDead
+	fs.Func("when-dead", "if one of those dies: wait for it to be requeued, die too, or run anyway (default wait)", func(s string) error {
+		v, ok := pb.WhenDead_value["WHEN_DEAD_"+strings.ToUpper(s)]
+		if !ok {
+			return errors.New("want wait, die or run")
+		}
+		whenDead = retsu.WhenDead(v)
+		return nil
+	})
 	fs.Parse(args)
 	j, err := job()
 	if err != nil {
 		return err
 	}
-	j.Delay = *delay
+	j.Delay, j.After, j.WhenDead = *delay, after, whenDead
 	return withClient(ctx, func(ctx context.Context, c *retsu.Client) error {
 		r, err := c.Enqueue(ctx, j)
 		if err != nil {
@@ -159,13 +174,13 @@ func queues(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		if err != nil {
 			return err
 		}
-		w, row := table("QUEUE\tREADY\tSCHEDULED\tLEASED\tDEAD\tENQUEUED\tCOMPLETED\tRETRIED\tEXPIRED\tSTATE")
+		w, row := table("QUEUE\tREADY\tSCHEDULED\tWAITING\tLEASED\tDEAD\tDONE\tENQUEUED\tCOMPLETED\tRETRIED\tEXPIRED\tSTATE")
 		for _, q := range qs {
 			state := "active"
 			if q.Config.Paused {
 				state = "paused"
 			}
-			row(q.Name, q.Ready, q.Scheduled, q.Leased, q.Dead, q.EnqueuedTotal, q.CompletedTotal, q.RetriedTotal, q.ExpiredTotal, state)
+			row(q.Name, q.Ready, q.Scheduled, q.Waiting, q.Leased, q.Dead, q.Done, q.EnqueuedTotal, q.CompletedTotal, q.RetriedTotal, q.ExpiredTotal, state)
 		}
 		return w.Flush()
 	})
@@ -202,6 +217,7 @@ func queue(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		}
 		return nil
 	})
+	fs.DurationVar(&q.DoneRetention, "keep-done", 0, "how long to keep finished jobs and their results (default not at all)")
 	del := fs.Bool("delete", false, "delete the queue instead; it must be empty")
 	force := fs.Bool("force", false, "with -delete, delete its jobs too")
 	fs.Usage = func() {
@@ -226,7 +242,7 @@ func when(ms int64) string {
 
 func jobs(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	name := fs.String("queue", "default", "queue name")
-	state := fs.String("state", "", "ready, scheduled, leased or dead (default all)")
+	state := fs.String("state", "", "ready, scheduled, waiting, leased, dead or done (default all)")
 	limit := fs.Int("limit", 50, "how many to show")
 	after := fs.Uint64("after", 0, "start after this id")
 	fs.Parse(args)
@@ -246,8 +262,49 @@ func jobs(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		w, row := table("ID\tKIND\tPRI\tSTATE\tATTEMPT\tENQUEUED\tDUE\tLAST ERROR")
 		for _, j := range js {
 			msg, _, _ := strings.Cut(j.LastError, "\n")
-			row(j.Id, j.Kind, j.Priority, strings.ToLower(strings.TrimPrefix(j.State.String(), "JOB_STATE_")), j.Attempt, when(j.EnqueuedAtMs), when(j.DueMs), msg)
+			row(j.Id, j.Kind, j.Priority, stateName(j.State), j.Attempt, when(j.EnqueuedAtMs), when(j.DueMs), msg)
 		}
+		return w.Flush()
+	})
+}
+
+func stateName(s pb.JobState) string {
+	return strings.ToLower(strings.TrimPrefix(s.String(), "JOB_STATE_"))
+}
+
+func job(ctx context.Context, fs *flag.FlagSet, args []string) error {
+	fs.Parse(args)
+	list, err := ids(fs.Args())
+	if err != nil {
+		return err
+	}
+	if len(list) != 1 {
+		return errors.New("job needs one job id")
+	}
+	return withClient(ctx, func(ctx context.Context, c *retsu.Client) error {
+		j, err := c.Job(ctx, list[0])
+		if err != nil {
+			return err
+		}
+		w, row := table(fmt.Sprintf("job\t%d", j.Id))
+		show := func(name string, v any) {
+			if s := fmt.Sprint(v); s != "" && s != "0" && s != "-" && s != "[]" {
+				row(name, s)
+			}
+		}
+		show("queue", j.Queue)
+		show("kind", j.Kind)
+		show("state", stateName(j.State))
+		show("priority", j.Priority)
+		show("attempt", j.Attempt)
+		show("enqueued", when(j.EnqueuedAtMs))
+		show("due", when(j.DueMs))
+		show("after", j.After)
+		show("waiting for", j.WaitingFor)
+		show("worker", j.Worker)
+		show("last error", j.LastError)
+		show("payload", strings.TrimSpace(string(j.Payload)))
+		show("result", strings.TrimSpace(string(j.Result)))
 		return w.Flush()
 	})
 }

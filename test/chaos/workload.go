@@ -45,12 +45,16 @@ type workload struct {
 	succeeded map[int]bool
 	tokens    map[uint64]bool
 	total     int
+	after     map[int][]int // number to those of the jobs that it runs after
+	workflows bool
 }
 
-func startWorkload(t *testing.T, addrs []string, opts ...retsu.Option) *workload {
+// startWorkload adds workflows only if told to, as they need a cluster of version 4.
+func startWorkload(t *testing.T, addrs []string, workflows bool, opts ...retsu.Option) *workload {
 	w := &workload{
 		t: t, accepted: map[int]uint64{}, runs: map[int]map[uint64]int{},
-		succeeded: map[int]bool{}, tokens: map[uint64]bool{},
+		succeeded: map[int]bool{}, tokens: map[uint64]bool{}, after: map[int][]int{},
+		workflows: workflows,
 	}
 	client := func() *retsu.Client {
 		c, err := retsu.Dial(addrs, opts...)
@@ -93,17 +97,37 @@ func (w *workload) produce(ctx context.Context, c *retsu.Client) {
 			time.Sleep(5 * time.Millisecond)
 			continue
 		}
-		n := int(w.next.Add(1))
+		// One in ten is a workflow, in which each job may run after any before it.
+		size := 1
+		if w.workflows && rand.IntN(10) == 0 {
+			size += rand.IntN(5)
+		}
+		last := int(w.next.Add(int64(size)))
+		jobs, first := make([]retsu.Job, size), last-size+1
+		w.mu.Lock()
+		for i := range jobs {
+			n := first + i
+			jobs[i] = retsu.Job{Queue: queueName, Payload: body(n), MaxAttempts: 1000, Priority: n % 10}
+			for before := range i {
+				if rand.IntN(2) == 0 {
+					jobs[i].AfterIndex = append(jobs[i].AfterIndex, before)
+					w.after[n] = append(w.after[n], first+before)
+				}
+			}
+		}
+		w.mu.Unlock()
 		// Not ctx: every enqueue started is seen through.
 		ectx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		r, err := c.Enqueue(ectx, retsu.Job{Queue: queueName, Payload: body(n), MaxAttempts: 1000, Priority: n % 10})
+		r, err := c.EnqueueMany(ectx, jobs)
 		cancel()
 		w.mu.Lock()
 		if err != nil {
-			w.uncertain++
-			w.t.Logf("enqueue %d: %v", n, err)
+			w.uncertain += size
+			w.t.Logf("enqueue %d to %d: %v", first, last, err)
 		} else {
-			w.accepted[n] = r.ID
+			for i := range r {
+				w.accepted[first+i] = r[i].ID
+			}
 		}
 		w.mu.Unlock()
 		time.Sleep(rand.N(10 * time.Millisecond))
@@ -127,6 +151,11 @@ func (w *workload) handle(ctx context.Context, t *retsu.Task) error {
 	}
 	w.runs[n][t.ID]++
 	w.total++
+	for _, before := range w.after[n] {
+		if !w.succeeded[before] {
+			w.t.Errorf("job %d ran before job %d had finished", n, before)
+		}
+	}
 	w.mu.Unlock()
 
 	switch r := rand.IntN(100); {
@@ -166,7 +195,7 @@ func (w *workload) finish() *pb.QueueInfo {
 				q = x
 			}
 		}
-		if q != nil && q.Ready+q.Scheduled+q.Leased == 0 {
+		if q != nil && q.Ready+q.Scheduled+q.Waiting+q.Leased == 0 {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)

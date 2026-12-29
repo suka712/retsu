@@ -87,7 +87,7 @@ func TestLeaderLeaves(t *testing.T) {
 	t.Parallel()
 	c := startCluster(t, 3, nil)
 	c.leader()
-	w := startWorkload(t, c.addrs())
+	w := startWorkload(t, c.addrs(), false)
 	cl, err := retsu.Dial(c.addrs())
 	if err != nil {
 		t.Fatal(err)

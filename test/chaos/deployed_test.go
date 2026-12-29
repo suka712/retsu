@@ -64,7 +64,7 @@ func TestDeployed(t *testing.T) {
 	}
 	leader()
 
-	w := startWorkload(t, addrs, opts...)
+	w := startWorkload(t, addrs, false, opts...)
 	settle := func() { time.Sleep(5 * time.Second) } // supervisors wait before restarting
 	nemesis(t, *chaosTime, map[string]func(*rand.Rand){
 		"kill leader": func(*rand.Rand) { signal(leader(), "KILL"); settle() },

@@ -29,6 +29,10 @@ const (
 	JobState_JOB_STATE_SCHEDULED   JobState = 2
 	JobState_JOB_STATE_LEASED      JobState = 3
 	JobState_JOB_STATE_DEAD        JobState = 4
+	// For other jobs to finish.
+	JobState_JOB_STATE_WAITING JobState = 5
+	// Finished, and kept for the queue's done_retention_ms.
+	JobState_JOB_STATE_DONE JobState = 6
 )
 
 // Enum value maps for JobState.
@@ -39,6 +43,8 @@ var (
 		2: "JOB_STATE_SCHEDULED",
 		3: "JOB_STATE_LEASED",
 		4: "JOB_STATE_DEAD",
+		5: "JOB_STATE_WAITING",
+		6: "JOB_STATE_DONE",
 	}
 	JobState_value = map[string]int32{
 		"JOB_STATE_UNSPECIFIED": 0,
@@ -46,6 +52,8 @@ var (
 		"JOB_STATE_SCHEDULED":   2,
 		"JOB_STATE_LEASED":      3,
 		"JOB_STATE_DEAD":        4,
+		"JOB_STATE_WAITING":     5,
+		"JOB_STATE_DONE":        6,
 	}
 )
 
@@ -76,11 +84,63 @@ func (JobState) EnumDescriptor() ([]byte, []int) {
 	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{0}
 }
 
+// What becomes of a job when one that it is to run after dies. If that one is
+// removed before it finishes, the job dies too unless it is to run regardless.
+type WhenDead int32
+
+const (
+	// Go on waiting, as the dead job may be requeued.
+	WhenDead_WHEN_DEAD_WAIT WhenDead = 0
+	WhenDead_WHEN_DEAD_DIE  WhenDead = 1
+	WhenDead_WHEN_DEAD_RUN  WhenDead = 2
+)
+
+// Enum value maps for WhenDead.
+var (
+	WhenDead_name = map[int32]string{
+		0: "WHEN_DEAD_WAIT",
+		1: "WHEN_DEAD_DIE",
+		2: "WHEN_DEAD_RUN",
+	}
+	WhenDead_value = map[string]int32{
+		"WHEN_DEAD_WAIT": 0,
+		"WHEN_DEAD_DIE":  1,
+		"WHEN_DEAD_RUN":  2,
+	}
+)
+
+func (x WhenDead) Enum() *WhenDead {
+	p := new(WhenDead)
+	*p = x
+	return p
+}
+
+func (x WhenDead) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (WhenDead) Descriptor() protoreflect.EnumDescriptor {
+	return file_retsu_v1_retsu_proto_enumTypes[1].Descriptor()
+}
+
+func (WhenDead) Type() protoreflect.EnumType {
+	return &file_retsu_v1_retsu_proto_enumTypes[1]
+}
+
+func (x WhenDead) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use WhenDead.Descriptor instead.
+func (WhenDead) EnumDescriptor() ([]byte, []int) {
+	return file_retsu_v1_retsu_proto_rawDescGZIP(), []int{1}
+}
+
 type Settlement_Action int32
 
 const (
 	Settlement_ACTION_UNSPECIFIED Settlement_Action = 0
-	// Done; the job is removed.
+	// Done; the job is removed, or kept if the queue has a done_retention_ms.
 	Settlement_ACTION_ACK Settlement_Action = 1
 	// Failed; retry with backoff, or dead-letter once attempts run out.
 	Settlement_ACTION_NACK Settlement_Action = 2
@@ -123,11 +183,11 @@ func (x Settlement_Action) String() string {
 }
 
 func (Settlement_Action) Descriptor() protoreflect.EnumDescriptor {
-	return file_retsu_v1_retsu_proto_enumTypes[1].Descriptor()
+	return file_retsu_v1_retsu_proto_enumTypes[2].Descriptor()
 }
 
 func (Settlement_Action) Type() protoreflect.EnumType {
-	return &file_retsu_v1_retsu_proto_enumTypes[1]
+	return &file_retsu_v1_retsu_proto_enumTypes[2]
 }
 
 func (x Settlement_Action) Number() protoreflect.EnumNumber {
@@ -217,8 +277,14 @@ type NewJob struct {
 	// While held, further enqueues with this key in this queue return the
 	// original job. Held until the job completes, is cancelled or dies, and for
 	// at least unique_ttl_ms from enqueue.
-	UniqueKey     string `protobuf:"bytes,8,opt,name=unique_key,json=uniqueKey,proto3" json:"unique_key,omitempty"`
-	UniqueTtlMs   int64  `protobuf:"varint,9,opt,name=unique_ttl_ms,json=uniqueTtlMs,proto3" json:"unique_ttl_ms,omitempty"`
+	UniqueKey   string `protobuf:"bytes,8,opt,name=unique_key,json=uniqueKey,proto3" json:"unique_key,omitempty"`
+	UniqueTtlMs int64  `protobuf:"varint,9,opt,name=unique_ttl_ms,json=uniqueTtlMs,proto3" json:"unique_ttl_ms,omitempty"`
+	// Jobs that have to finish first. They must exist, so one that has finished
+	// must be in a queue that keeps such jobs.
+	After []uint64 `protobuf:"varint,10,rep,packed,name=after,proto3" json:"after,omitempty"`
+	// The same for jobs earlier in the same request, by their position in it.
+	AfterIndex    []uint32 `protobuf:"varint,11,rep,packed,name=after_index,json=afterIndex,proto3" json:"after_index,omitempty"`
+	WhenDead      WhenDead `protobuf:"varint,12,opt,name=when_dead,json=whenDead,proto3,enum=retsu.v1.WhenDead" json:"when_dead,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -314,6 +380,27 @@ func (x *NewJob) GetUniqueTtlMs() int64 {
 		return x.UniqueTtlMs
 	}
 	return 0
+}
+
+func (x *NewJob) GetAfter() []uint64 {
+	if x != nil {
+		return x.After
+	}
+	return nil
+}
+
+func (x *NewJob) GetAfterIndex() []uint32 {
+	if x != nil {
+		return x.AfterIndex
+	}
+	return nil
+}
+
+func (x *NewJob) GetWhenDead() WhenDead {
+	if x != nil {
+		return x.WhenDead
+	}
+	return WhenDead_WHEN_DEAD_WAIT
 }
 
 type EnqueueRequest struct {
@@ -589,14 +676,16 @@ type LeasedJob struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Fencing token: strictly increases across all leases ever granted.
-	Token         uint64 `protobuf:"varint,2,opt,name=token,proto3" json:"token,omitempty"`
-	Kind          string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
-	Payload       []byte `protobuf:"bytes,4,opt,name=payload,proto3" json:"payload,omitempty"`
-	Priority      uint32 `protobuf:"varint,5,opt,name=priority,proto3" json:"priority,omitempty"`
-	Attempt       uint32 `protobuf:"varint,6,opt,name=attempt,proto3" json:"attempt,omitempty"`
-	MaxAttempts   uint32 `protobuf:"varint,7,opt,name=max_attempts,json=maxAttempts,proto3" json:"max_attempts,omitempty"`
-	EnqueuedAtMs  int64  `protobuf:"varint,8,opt,name=enqueued_at_ms,json=enqueuedAtMs,proto3" json:"enqueued_at_ms,omitempty"`
-	LeaseUntilMs  int64  `protobuf:"varint,9,opt,name=lease_until_ms,json=leaseUntilMs,proto3" json:"lease_until_ms,omitempty"`
+	Token        uint64 `protobuf:"varint,2,opt,name=token,proto3" json:"token,omitempty"`
+	Kind         string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	Payload      []byte `protobuf:"bytes,4,opt,name=payload,proto3" json:"payload,omitempty"`
+	Priority     uint32 `protobuf:"varint,5,opt,name=priority,proto3" json:"priority,omitempty"`
+	Attempt      uint32 `protobuf:"varint,6,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	MaxAttempts  uint32 `protobuf:"varint,7,opt,name=max_attempts,json=maxAttempts,proto3" json:"max_attempts,omitempty"`
+	EnqueuedAtMs int64  `protobuf:"varint,8,opt,name=enqueued_at_ms,json=enqueuedAtMs,proto3" json:"enqueued_at_ms,omitempty"`
+	LeaseUntilMs int64  `protobuf:"varint,9,opt,name=lease_until_ms,json=leaseUntilMs,proto3" json:"lease_until_ms,omitempty"`
+	// The jobs that it was to run after.
+	After         []uint64 `protobuf:"varint,10,rep,packed,name=after,proto3" json:"after,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -694,6 +783,13 @@ func (x *LeasedJob) GetLeaseUntilMs() int64 {
 	return 0
 }
 
+func (x *LeasedJob) GetAfter() []uint64 {
+	if x != nil {
+		return x.After
+	}
+	return nil
+}
+
 type Settlement struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Id     uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -701,7 +797,9 @@ type Settlement struct {
 	Action Settlement_Action      `protobuf:"varint,3,opt,name=action,proto3,enum=retsu.v1.Settlement_Action" json:"action,omitempty"`
 	Error  string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
 	// EXTEND: new lease length. NACK: overrides backoff when non-zero.
-	DurationMs    int64 `protobuf:"varint,5,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	DurationMs int64 `protobuf:"varint,5,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	// ACK: kept with the job, if that is.
+	Result        []byte `protobuf:"bytes,6,opt,name=result,proto3" json:"result,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -769,6 +867,13 @@ func (x *Settlement) GetDurationMs() int64 {
 		return x.DurationMs
 	}
 	return 0
+}
+
+func (x *Settlement) GetResult() []byte {
+	if x != nil {
+		return x.Result
+	}
+	return nil
 }
 
 type SettleRequest struct {
@@ -879,13 +984,20 @@ type Job struct {
 	Attempt      uint32                 `protobuf:"varint,7,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	MaxAttempts  uint32                 `protobuf:"varint,8,opt,name=max_attempts,json=maxAttempts,proto3" json:"max_attempts,omitempty"`
 	EnqueuedAtMs int64                  `protobuf:"varint,9,opt,name=enqueued_at_ms,json=enqueuedAtMs,proto3" json:"enqueued_at_ms,omitempty"`
-	// SCHEDULED: when it becomes ready. LEASED: lease expiry. DEAD: purge time.
-	DueMs         int64  `protobuf:"varint,10,opt,name=due_ms,json=dueMs,proto3" json:"due_ms,omitempty"`
-	LastError     string `protobuf:"bytes,11,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
-	Worker        string `protobuf:"bytes,12,opt,name=worker,proto3" json:"worker,omitempty"`
-	Token         uint64 `protobuf:"varint,13,opt,name=token,proto3" json:"token,omitempty"`
-	UniqueKey     string `protobuf:"bytes,14,opt,name=unique_key,json=uniqueKey,proto3" json:"unique_key,omitempty"`
-	Schedule      string `protobuf:"bytes,15,opt,name=schedule,proto3" json:"schedule,omitempty"`
+	// SCHEDULED: when it becomes ready. LEASED: lease expiry. DEAD, DONE: purge
+	// time. WAITING: when it may run at the earliest.
+	DueMs     int64    `protobuf:"varint,10,opt,name=due_ms,json=dueMs,proto3" json:"due_ms,omitempty"`
+	LastError string   `protobuf:"bytes,11,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
+	Worker    string   `protobuf:"bytes,12,opt,name=worker,proto3" json:"worker,omitempty"`
+	Token     uint64   `protobuf:"varint,13,opt,name=token,proto3" json:"token,omitempty"`
+	UniqueKey string   `protobuf:"bytes,14,opt,name=unique_key,json=uniqueKey,proto3" json:"unique_key,omitempty"`
+	Schedule  string   `protobuf:"bytes,15,opt,name=schedule,proto3" json:"schedule,omitempty"`
+	After     []uint64 `protobuf:"varint,16,rep,packed,name=after,proto3" json:"after,omitempty"`
+	// Those of after that have yet to finish.
+	WaitingFor []uint64 `protobuf:"varint,17,rep,packed,name=waiting_for,json=waitingFor,proto3" json:"waiting_for,omitempty"`
+	WhenDead   WhenDead `protobuf:"varint,18,opt,name=when_dead,json=whenDead,proto3,enum=retsu.v1.WhenDead" json:"when_dead,omitempty"`
+	// DONE: what the worker reported. The payload is no longer there then.
+	Result        []byte `protobuf:"bytes,19,opt,name=result,proto3" json:"result,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1023,6 +1135,34 @@ func (x *Job) GetSchedule() string {
 		return x.Schedule
 	}
 	return ""
+}
+
+func (x *Job) GetAfter() []uint64 {
+	if x != nil {
+		return x.After
+	}
+	return nil
+}
+
+func (x *Job) GetWaitingFor() []uint64 {
+	if x != nil {
+		return x.WaitingFor
+	}
+	return nil
+}
+
+func (x *Job) GetWhenDead() WhenDead {
+	if x != nil {
+		return x.WhenDead
+	}
+	return WhenDead_WHEN_DEAD_WAIT
+}
+
+func (x *Job) GetResult() []byte {
+	if x != nil {
+		return x.Result
+	}
+	return nil
 }
 
 type GetJobRequest struct {
@@ -1282,9 +1422,11 @@ type QueueConfig struct {
 	RateBurst    uint32 `protobuf:"varint,10,opt,name=rate_burst,json=rateBurst,proto3" json:"rate_burst,omitempty"`
 	// How often each priority has its turn, relative to the others that have jobs.
 	// One without a weight waits for those that have. Empty means strict priority.
-	Weights       []uint32 `protobuf:"varint,11,rep,packed,name=weights,proto3" json:"weights,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Weights []uint32 `protobuf:"varint,11,rep,packed,name=weights,proto3" json:"weights,omitempty"`
+	// How long finished jobs are kept; 0 is not at all.
+	DoneRetentionMs int64 `protobuf:"varint,12,opt,name=done_retention_ms,json=doneRetentionMs,proto3" json:"done_retention_ms,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *QueueConfig) Reset() {
@@ -1394,6 +1536,13 @@ func (x *QueueConfig) GetWeights() []uint32 {
 	return nil
 }
 
+func (x *QueueConfig) GetDoneRetentionMs() int64 {
+	if x != nil {
+		return x.DoneRetentionMs
+	}
+	return 0
+}
+
 type PutQueueRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -1495,6 +1644,8 @@ type QueueInfo struct {
 	RetriedTotal   uint64                 `protobuf:"varint,9,opt,name=retried_total,json=retriedTotal,proto3" json:"retried_total,omitempty"`
 	DeadTotal      uint64                 `protobuf:"varint,10,opt,name=dead_total,json=deadTotal,proto3" json:"dead_total,omitempty"`
 	ExpiredTotal   uint64                 `protobuf:"varint,11,opt,name=expired_total,json=expiredTotal,proto3" json:"expired_total,omitempty"`
+	Waiting        uint64                 `protobuf:"varint,12,opt,name=waiting,proto3" json:"waiting,omitempty"`
+	Done           uint64                 `protobuf:"varint,13,opt,name=done,proto3" json:"done,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -1602,6 +1753,20 @@ func (x *QueueInfo) GetDeadTotal() uint64 {
 func (x *QueueInfo) GetExpiredTotal() uint64 {
 	if x != nil {
 		return x.ExpiredTotal
+	}
+	return 0
+}
+
+func (x *QueueInfo) GetWaiting() uint64 {
+	if x != nil {
+		return x.Waiting
+	}
+	return 0
+}
+
+func (x *QueueInfo) GetDone() uint64 {
+	if x != nil {
+		return x.Done
 	}
 	return 0
 }
@@ -2792,7 +2957,7 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\aSession\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\x06R\bclientId\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x04R\x03seq\x12\x1b\n" +
-	"\tack_below\x18\x03 \x01(\x04R\backBelow\"\x85\x02\n" +
+	"\tack_below\x18\x03 \x01(\x04R\backBelow\"\xed\x02\n" +
 	"\x06NewJob\x12\x14\n" +
 	"\x05queue\x18\x01 \x01(\tR\x05queue\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x18\n" +
@@ -2803,7 +2968,12 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\fmax_attempts\x18\a \x01(\rR\vmaxAttempts\x12\x1d\n" +
 	"\n" +
 	"unique_key\x18\b \x01(\tR\tuniqueKey\x12\"\n" +
-	"\runique_ttl_ms\x18\t \x01(\x03R\vuniqueTtlMs\"c\n" +
+	"\runique_ttl_ms\x18\t \x01(\x03R\vuniqueTtlMs\x12\x14\n" +
+	"\x05after\x18\n" +
+	" \x03(\x04R\x05after\x12\x1f\n" +
+	"\vafter_index\x18\v \x03(\rR\n" +
+	"afterIndex\x12/\n" +
+	"\twhen_dead\x18\f \x01(\x0e2\x12.retsu.v1.WhenDeadR\bwhenDead\"c\n" +
 	"\x0eEnqueueRequest\x12+\n" +
 	"\asession\x18\x01 \x01(\v2\x11.retsu.v1.SessionR\asession\x12$\n" +
 	"\x04jobs\x18\x02 \x03(\v2\x10.retsu.v1.NewJobR\x04jobs\"8\n" +
@@ -2819,7 +2989,7 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\blease_ms\x18\x04 \x01(\x03R\aleaseMs\x12\x17\n" +
 	"\await_ms\x18\x05 \x01(\x03R\x06waitMs\"8\n" +
 	"\rLeaseResponse\x12'\n" +
-	"\x04jobs\x18\x01 \x03(\v2\x13.retsu.v1.LeasedJobR\x04jobs\"\x84\x02\n" +
+	"\x04jobs\x18\x01 \x03(\v2\x13.retsu.v1.LeasedJobR\x04jobs\"\x9a\x02\n" +
 	"\tLeasedJob\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x14\n" +
 	"\x05token\x18\x02 \x01(\x04R\x05token\x12\x12\n" +
@@ -2829,7 +2999,9 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\aattempt\x18\x06 \x01(\rR\aattempt\x12!\n" +
 	"\fmax_attempts\x18\a \x01(\rR\vmaxAttempts\x12$\n" +
 	"\x0eenqueued_at_ms\x18\b \x01(\x03R\fenqueuedAtMs\x12$\n" +
-	"\x0elease_until_ms\x18\t \x01(\x03R\fleaseUntilMs\"\x99\x02\n" +
+	"\x0elease_until_ms\x18\t \x01(\x03R\fleaseUntilMs\x12\x14\n" +
+	"\x05after\x18\n" +
+	" \x03(\x04R\x05after\"\xb1\x02\n" +
 	"\n" +
 	"Settlement\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x14\n" +
@@ -2837,7 +3009,8 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\x06action\x18\x03 \x01(\x0e2\x1b.retsu.v1.Settlement.ActionR\x06action\x12\x14\n" +
 	"\x05error\x18\x04 \x01(\tR\x05error\x12\x1f\n" +
 	"\vduration_ms\x18\x05 \x01(\x03R\n" +
-	"durationMs\"y\n" +
+	"durationMs\x12\x16\n" +
+	"\x06result\x18\x06 \x01(\fR\x06result\"y\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -2850,7 +3023,7 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\asession\x18\x01 \x01(\v2\x11.retsu.v1.SessionR\asession\x126\n" +
 	"\vsettlements\x18\x02 \x03(\v2\x14.retsu.v1.SettlementR\vsettlements\" \n" +
 	"\x0eSettleResponse\x12\x0e\n" +
-	"\x02ok\x18\x01 \x03(\bR\x02ok\"\xa1\x03\n" +
+	"\x02ok\x18\x01 \x03(\bR\x02ok\"\xa1\x04\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x14\n" +
 	"\x05queue\x18\x02 \x01(\tR\x05queue\x12\x12\n" +
@@ -2869,7 +3042,12 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\x05token\x18\r \x01(\x04R\x05token\x12\x1d\n" +
 	"\n" +
 	"unique_key\x18\x0e \x01(\tR\tuniqueKey\x12\x1a\n" +
-	"\bschedule\x18\x0f \x01(\tR\bschedule\"\x1f\n" +
+	"\bschedule\x18\x0f \x01(\tR\bschedule\x12\x14\n" +
+	"\x05after\x18\x10 \x03(\x04R\x05after\x12\x1f\n" +
+	"\vwaiting_for\x18\x11 \x03(\x04R\n" +
+	"waitingFor\x12/\n" +
+	"\twhen_dead\x18\x12 \x01(\x0e2\x12.retsu.v1.WhenDeadR\bwhenDead\x12\x16\n" +
+	"\x06result\x18\x13 \x01(\fR\x06result\"\x1f\n" +
 	"\rGetJobRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\"\x82\x01\n" +
 	"\x0fListJobsRequest\x12\x14\n" +
@@ -2881,7 +3059,7 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\x04jobs\x18\x01 \x03(\v2\r.retsu.v1.JobR\x04jobs\"\"\n" +
 	"\x10CancelJobRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\"\x13\n" +
-	"\x11CancelJobResponse\"\xfd\x02\n" +
+	"\x11CancelJobResponse\"\xa9\x03\n" +
 	"\vQueueConfig\x12!\n" +
 	"\fmax_attempts\x18\x01 \x01(\rR\vmaxAttempts\x12&\n" +
 	"\x0fbackoff_base_ms\x18\x02 \x01(\x03R\rbackoffBaseMs\x12$\n" +
@@ -2895,11 +3073,12 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\n" +
 	"rate_burst\x18\n" +
 	" \x01(\rR\trateBurst\x12\x18\n" +
-	"\aweights\x18\v \x03(\rR\aweights\"T\n" +
+	"\aweights\x18\v \x03(\rR\aweights\x12*\n" +
+	"\x11done_retention_ms\x18\f \x01(\x03R\x0fdoneRetentionMs\"T\n" +
 	"\x0fPutQueueRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12-\n" +
 	"\x06config\x18\x02 \x01(\v2\x15.retsu.v1.QueueConfigR\x06config\"\x12\n" +
-	"\x10PutQueueResponse\"\xe7\x02\n" +
+	"\x10PutQueueResponse\"\x95\x03\n" +
 	"\tQueueInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12-\n" +
 	"\x06config\x18\x02 \x01(\v2\x15.retsu.v1.QueueConfigR\x06config\x12\x14\n" +
@@ -2913,7 +3092,9 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\n" +
 	"dead_total\x18\n" +
 	" \x01(\x04R\tdeadTotal\x12#\n" +
-	"\rexpired_total\x18\v \x01(\x04R\fexpiredTotal\"\x13\n" +
+	"\rexpired_total\x18\v \x01(\x04R\fexpiredTotal\x12\x18\n" +
+	"\awaiting\x18\f \x01(\x04R\awaiting\x12\x12\n" +
+	"\x04done\x18\r \x01(\x04R\x04done\"\x13\n" +
 	"\x11ListQueuesRequest\"A\n" +
 	"\x12ListQueuesResponse\x12+\n" +
 	"\x06queues\x18\x01 \x03(\v2\x13.retsu.v1.QueueInfoR\x06queues\"5\n" +
@@ -2981,13 +3162,19 @@ const file_retsu_v1_retsu_proto_rawDesc = "" +
 	"\x10StepDownResponse\"\x06\n" +
 	"\x04Full\"3\n" +
 	"\tNotLeader\x12&\n" +
-	"\x0fleader_api_addr\x18\x01 \x01(\tR\rleaderApiAddr*}\n" +
+	"\x0fleader_api_addr\x18\x01 \x01(\tR\rleaderApiAddr*\xa8\x01\n" +
 	"\bJobState\x12\x19\n" +
 	"\x15JOB_STATE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fJOB_STATE_READY\x10\x01\x12\x17\n" +
 	"\x13JOB_STATE_SCHEDULED\x10\x02\x12\x14\n" +
 	"\x10JOB_STATE_LEASED\x10\x03\x12\x12\n" +
-	"\x0eJOB_STATE_DEAD\x10\x042\xd1\t\n" +
+	"\x0eJOB_STATE_DEAD\x10\x04\x12\x15\n" +
+	"\x11JOB_STATE_WAITING\x10\x05\x12\x12\n" +
+	"\x0eJOB_STATE_DONE\x10\x06*D\n" +
+	"\bWhenDead\x12\x12\n" +
+	"\x0eWHEN_DEAD_WAIT\x10\x00\x12\x11\n" +
+	"\rWHEN_DEAD_DIE\x10\x01\x12\x11\n" +
+	"\rWHEN_DEAD_RUN\x10\x022\xd1\t\n" +
 	"\x05Retsu\x12>\n" +
 	"\aEnqueue\x12\x18.retsu.v1.EnqueueRequest\x1a\x19.retsu.v1.EnqueueResponse\x128\n" +
 	"\x05Lease\x12\x16.retsu.v1.LeaseRequest\x1a\x17.retsu.v1.LeaseResponse\x12;\n" +
@@ -3022,116 +3209,119 @@ func file_retsu_v1_retsu_proto_rawDescGZIP() []byte {
 	return file_retsu_v1_retsu_proto_rawDescData
 }
 
-var file_retsu_v1_retsu_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_retsu_v1_retsu_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_retsu_v1_retsu_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_retsu_v1_retsu_proto_goTypes = []any{
 	(JobState)(0),                  // 0: retsu.v1.JobState
-	(Settlement_Action)(0),         // 1: retsu.v1.Settlement.Action
-	(*Session)(nil),                // 2: retsu.v1.Session
-	(*NewJob)(nil),                 // 3: retsu.v1.NewJob
-	(*EnqueueRequest)(nil),         // 4: retsu.v1.EnqueueRequest
-	(*Enqueued)(nil),               // 5: retsu.v1.Enqueued
-	(*EnqueueResponse)(nil),        // 6: retsu.v1.EnqueueResponse
-	(*LeaseRequest)(nil),           // 7: retsu.v1.LeaseRequest
-	(*LeaseResponse)(nil),          // 8: retsu.v1.LeaseResponse
-	(*LeasedJob)(nil),              // 9: retsu.v1.LeasedJob
-	(*Settlement)(nil),             // 10: retsu.v1.Settlement
-	(*SettleRequest)(nil),          // 11: retsu.v1.SettleRequest
-	(*SettleResponse)(nil),         // 12: retsu.v1.SettleResponse
-	(*Job)(nil),                    // 13: retsu.v1.Job
-	(*GetJobRequest)(nil),          // 14: retsu.v1.GetJobRequest
-	(*ListJobsRequest)(nil),        // 15: retsu.v1.ListJobsRequest
-	(*ListJobsResponse)(nil),       // 16: retsu.v1.ListJobsResponse
-	(*CancelJobRequest)(nil),       // 17: retsu.v1.CancelJobRequest
-	(*CancelJobResponse)(nil),      // 18: retsu.v1.CancelJobResponse
-	(*QueueConfig)(nil),            // 19: retsu.v1.QueueConfig
-	(*PutQueueRequest)(nil),        // 20: retsu.v1.PutQueueRequest
-	(*PutQueueResponse)(nil),       // 21: retsu.v1.PutQueueResponse
-	(*QueueInfo)(nil),              // 22: retsu.v1.QueueInfo
-	(*ListQueuesRequest)(nil),      // 23: retsu.v1.ListQueuesRequest
-	(*ListQueuesResponse)(nil),     // 24: retsu.v1.ListQueuesResponse
-	(*DeadRequest)(nil),            // 25: retsu.v1.DeadRequest
-	(*DeadResponse)(nil),           // 26: retsu.v1.DeadResponse
-	(*DeleteQueueRequest)(nil),     // 27: retsu.v1.DeleteQueueRequest
-	(*DeleteQueueResponse)(nil),    // 28: retsu.v1.DeleteQueueResponse
-	(*PutScheduleRequest)(nil),     // 29: retsu.v1.PutScheduleRequest
-	(*Schedule)(nil),               // 30: retsu.v1.Schedule
-	(*DeleteScheduleRequest)(nil),  // 31: retsu.v1.DeleteScheduleRequest
-	(*DeleteScheduleResponse)(nil), // 32: retsu.v1.DeleteScheduleResponse
-	(*ListSchedulesRequest)(nil),   // 33: retsu.v1.ListSchedulesRequest
-	(*ListSchedulesResponse)(nil),  // 34: retsu.v1.ListSchedulesResponse
-	(*Node)(nil),                   // 35: retsu.v1.Node
-	(*ClusterStatusRequest)(nil),   // 36: retsu.v1.ClusterStatusRequest
-	(*ClusterStatusResponse)(nil),  // 37: retsu.v1.ClusterStatusResponse
-	(*AddNodeRequest)(nil),         // 38: retsu.v1.AddNodeRequest
-	(*AddNodeResponse)(nil),        // 39: retsu.v1.AddNodeResponse
-	(*RemoveNodeRequest)(nil),      // 40: retsu.v1.RemoveNodeRequest
-	(*RemoveNodeResponse)(nil),     // 41: retsu.v1.RemoveNodeResponse
-	(*StepDownRequest)(nil),        // 42: retsu.v1.StepDownRequest
-	(*StepDownResponse)(nil),       // 43: retsu.v1.StepDownResponse
-	(*Full)(nil),                   // 44: retsu.v1.Full
-	(*NotLeader)(nil),              // 45: retsu.v1.NotLeader
+	(WhenDead)(0),                  // 1: retsu.v1.WhenDead
+	(Settlement_Action)(0),         // 2: retsu.v1.Settlement.Action
+	(*Session)(nil),                // 3: retsu.v1.Session
+	(*NewJob)(nil),                 // 4: retsu.v1.NewJob
+	(*EnqueueRequest)(nil),         // 5: retsu.v1.EnqueueRequest
+	(*Enqueued)(nil),               // 6: retsu.v1.Enqueued
+	(*EnqueueResponse)(nil),        // 7: retsu.v1.EnqueueResponse
+	(*LeaseRequest)(nil),           // 8: retsu.v1.LeaseRequest
+	(*LeaseResponse)(nil),          // 9: retsu.v1.LeaseResponse
+	(*LeasedJob)(nil),              // 10: retsu.v1.LeasedJob
+	(*Settlement)(nil),             // 11: retsu.v1.Settlement
+	(*SettleRequest)(nil),          // 12: retsu.v1.SettleRequest
+	(*SettleResponse)(nil),         // 13: retsu.v1.SettleResponse
+	(*Job)(nil),                    // 14: retsu.v1.Job
+	(*GetJobRequest)(nil),          // 15: retsu.v1.GetJobRequest
+	(*ListJobsRequest)(nil),        // 16: retsu.v1.ListJobsRequest
+	(*ListJobsResponse)(nil),       // 17: retsu.v1.ListJobsResponse
+	(*CancelJobRequest)(nil),       // 18: retsu.v1.CancelJobRequest
+	(*CancelJobResponse)(nil),      // 19: retsu.v1.CancelJobResponse
+	(*QueueConfig)(nil),            // 20: retsu.v1.QueueConfig
+	(*PutQueueRequest)(nil),        // 21: retsu.v1.PutQueueRequest
+	(*PutQueueResponse)(nil),       // 22: retsu.v1.PutQueueResponse
+	(*QueueInfo)(nil),              // 23: retsu.v1.QueueInfo
+	(*ListQueuesRequest)(nil),      // 24: retsu.v1.ListQueuesRequest
+	(*ListQueuesResponse)(nil),     // 25: retsu.v1.ListQueuesResponse
+	(*DeadRequest)(nil),            // 26: retsu.v1.DeadRequest
+	(*DeadResponse)(nil),           // 27: retsu.v1.DeadResponse
+	(*DeleteQueueRequest)(nil),     // 28: retsu.v1.DeleteQueueRequest
+	(*DeleteQueueResponse)(nil),    // 29: retsu.v1.DeleteQueueResponse
+	(*PutScheduleRequest)(nil),     // 30: retsu.v1.PutScheduleRequest
+	(*Schedule)(nil),               // 31: retsu.v1.Schedule
+	(*DeleteScheduleRequest)(nil),  // 32: retsu.v1.DeleteScheduleRequest
+	(*DeleteScheduleResponse)(nil), // 33: retsu.v1.DeleteScheduleResponse
+	(*ListSchedulesRequest)(nil),   // 34: retsu.v1.ListSchedulesRequest
+	(*ListSchedulesResponse)(nil),  // 35: retsu.v1.ListSchedulesResponse
+	(*Node)(nil),                   // 36: retsu.v1.Node
+	(*ClusterStatusRequest)(nil),   // 37: retsu.v1.ClusterStatusRequest
+	(*ClusterStatusResponse)(nil),  // 38: retsu.v1.ClusterStatusResponse
+	(*AddNodeRequest)(nil),         // 39: retsu.v1.AddNodeRequest
+	(*AddNodeResponse)(nil),        // 40: retsu.v1.AddNodeResponse
+	(*RemoveNodeRequest)(nil),      // 41: retsu.v1.RemoveNodeRequest
+	(*RemoveNodeResponse)(nil),     // 42: retsu.v1.RemoveNodeResponse
+	(*StepDownRequest)(nil),        // 43: retsu.v1.StepDownRequest
+	(*StepDownResponse)(nil),       // 44: retsu.v1.StepDownResponse
+	(*Full)(nil),                   // 45: retsu.v1.Full
+	(*NotLeader)(nil),              // 46: retsu.v1.NotLeader
 }
 var file_retsu_v1_retsu_proto_depIdxs = []int32{
-	2,  // 0: retsu.v1.EnqueueRequest.session:type_name -> retsu.v1.Session
-	3,  // 1: retsu.v1.EnqueueRequest.jobs:type_name -> retsu.v1.NewJob
-	5,  // 2: retsu.v1.EnqueueResponse.jobs:type_name -> retsu.v1.Enqueued
-	9,  // 3: retsu.v1.LeaseResponse.jobs:type_name -> retsu.v1.LeasedJob
-	1,  // 4: retsu.v1.Settlement.action:type_name -> retsu.v1.Settlement.Action
-	2,  // 5: retsu.v1.SettleRequest.session:type_name -> retsu.v1.Session
-	10, // 6: retsu.v1.SettleRequest.settlements:type_name -> retsu.v1.Settlement
-	0,  // 7: retsu.v1.Job.state:type_name -> retsu.v1.JobState
-	0,  // 8: retsu.v1.ListJobsRequest.state:type_name -> retsu.v1.JobState
-	13, // 9: retsu.v1.ListJobsResponse.jobs:type_name -> retsu.v1.Job
-	19, // 10: retsu.v1.PutQueueRequest.config:type_name -> retsu.v1.QueueConfig
-	19, // 11: retsu.v1.QueueInfo.config:type_name -> retsu.v1.QueueConfig
-	22, // 12: retsu.v1.ListQueuesResponse.queues:type_name -> retsu.v1.QueueInfo
-	3,  // 13: retsu.v1.PutScheduleRequest.job:type_name -> retsu.v1.NewJob
-	3,  // 14: retsu.v1.Schedule.job:type_name -> retsu.v1.NewJob
-	30, // 15: retsu.v1.ListSchedulesResponse.schedules:type_name -> retsu.v1.Schedule
-	35, // 16: retsu.v1.ClusterStatusResponse.nodes:type_name -> retsu.v1.Node
-	35, // 17: retsu.v1.AddNodeRequest.node:type_name -> retsu.v1.Node
-	4,  // 18: retsu.v1.Retsu.Enqueue:input_type -> retsu.v1.EnqueueRequest
-	7,  // 19: retsu.v1.Retsu.Lease:input_type -> retsu.v1.LeaseRequest
-	11, // 20: retsu.v1.Retsu.Settle:input_type -> retsu.v1.SettleRequest
-	14, // 21: retsu.v1.Retsu.GetJob:input_type -> retsu.v1.GetJobRequest
-	15, // 22: retsu.v1.Retsu.ListJobs:input_type -> retsu.v1.ListJobsRequest
-	17, // 23: retsu.v1.Retsu.CancelJob:input_type -> retsu.v1.CancelJobRequest
-	20, // 24: retsu.v1.Retsu.PutQueue:input_type -> retsu.v1.PutQueueRequest
-	23, // 25: retsu.v1.Retsu.ListQueues:input_type -> retsu.v1.ListQueuesRequest
-	25, // 26: retsu.v1.Retsu.RequeueDead:input_type -> retsu.v1.DeadRequest
-	25, // 27: retsu.v1.Retsu.PurgeDead:input_type -> retsu.v1.DeadRequest
-	27, // 28: retsu.v1.Retsu.DeleteQueue:input_type -> retsu.v1.DeleteQueueRequest
-	29, // 29: retsu.v1.Retsu.PutSchedule:input_type -> retsu.v1.PutScheduleRequest
-	31, // 30: retsu.v1.Retsu.DeleteSchedule:input_type -> retsu.v1.DeleteScheduleRequest
-	33, // 31: retsu.v1.Retsu.ListSchedules:input_type -> retsu.v1.ListSchedulesRequest
-	36, // 32: retsu.v1.Retsu.ClusterStatus:input_type -> retsu.v1.ClusterStatusRequest
-	38, // 33: retsu.v1.Retsu.AddNode:input_type -> retsu.v1.AddNodeRequest
-	40, // 34: retsu.v1.Retsu.RemoveNode:input_type -> retsu.v1.RemoveNodeRequest
-	42, // 35: retsu.v1.Retsu.StepDown:input_type -> retsu.v1.StepDownRequest
-	6,  // 36: retsu.v1.Retsu.Enqueue:output_type -> retsu.v1.EnqueueResponse
-	8,  // 37: retsu.v1.Retsu.Lease:output_type -> retsu.v1.LeaseResponse
-	12, // 38: retsu.v1.Retsu.Settle:output_type -> retsu.v1.SettleResponse
-	13, // 39: retsu.v1.Retsu.GetJob:output_type -> retsu.v1.Job
-	16, // 40: retsu.v1.Retsu.ListJobs:output_type -> retsu.v1.ListJobsResponse
-	18, // 41: retsu.v1.Retsu.CancelJob:output_type -> retsu.v1.CancelJobResponse
-	21, // 42: retsu.v1.Retsu.PutQueue:output_type -> retsu.v1.PutQueueResponse
-	24, // 43: retsu.v1.Retsu.ListQueues:output_type -> retsu.v1.ListQueuesResponse
-	26, // 44: retsu.v1.Retsu.RequeueDead:output_type -> retsu.v1.DeadResponse
-	26, // 45: retsu.v1.Retsu.PurgeDead:output_type -> retsu.v1.DeadResponse
-	28, // 46: retsu.v1.Retsu.DeleteQueue:output_type -> retsu.v1.DeleteQueueResponse
-	30, // 47: retsu.v1.Retsu.PutSchedule:output_type -> retsu.v1.Schedule
-	32, // 48: retsu.v1.Retsu.DeleteSchedule:output_type -> retsu.v1.DeleteScheduleResponse
-	34, // 49: retsu.v1.Retsu.ListSchedules:output_type -> retsu.v1.ListSchedulesResponse
-	37, // 50: retsu.v1.Retsu.ClusterStatus:output_type -> retsu.v1.ClusterStatusResponse
-	39, // 51: retsu.v1.Retsu.AddNode:output_type -> retsu.v1.AddNodeResponse
-	41, // 52: retsu.v1.Retsu.RemoveNode:output_type -> retsu.v1.RemoveNodeResponse
-	43, // 53: retsu.v1.Retsu.StepDown:output_type -> retsu.v1.StepDownResponse
-	36, // [36:54] is the sub-list for method output_type
-	18, // [18:36] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	1,  // 0: retsu.v1.NewJob.when_dead:type_name -> retsu.v1.WhenDead
+	3,  // 1: retsu.v1.EnqueueRequest.session:type_name -> retsu.v1.Session
+	4,  // 2: retsu.v1.EnqueueRequest.jobs:type_name -> retsu.v1.NewJob
+	6,  // 3: retsu.v1.EnqueueResponse.jobs:type_name -> retsu.v1.Enqueued
+	10, // 4: retsu.v1.LeaseResponse.jobs:type_name -> retsu.v1.LeasedJob
+	2,  // 5: retsu.v1.Settlement.action:type_name -> retsu.v1.Settlement.Action
+	3,  // 6: retsu.v1.SettleRequest.session:type_name -> retsu.v1.Session
+	11, // 7: retsu.v1.SettleRequest.settlements:type_name -> retsu.v1.Settlement
+	0,  // 8: retsu.v1.Job.state:type_name -> retsu.v1.JobState
+	1,  // 9: retsu.v1.Job.when_dead:type_name -> retsu.v1.WhenDead
+	0,  // 10: retsu.v1.ListJobsRequest.state:type_name -> retsu.v1.JobState
+	14, // 11: retsu.v1.ListJobsResponse.jobs:type_name -> retsu.v1.Job
+	20, // 12: retsu.v1.PutQueueRequest.config:type_name -> retsu.v1.QueueConfig
+	20, // 13: retsu.v1.QueueInfo.config:type_name -> retsu.v1.QueueConfig
+	23, // 14: retsu.v1.ListQueuesResponse.queues:type_name -> retsu.v1.QueueInfo
+	4,  // 15: retsu.v1.PutScheduleRequest.job:type_name -> retsu.v1.NewJob
+	4,  // 16: retsu.v1.Schedule.job:type_name -> retsu.v1.NewJob
+	31, // 17: retsu.v1.ListSchedulesResponse.schedules:type_name -> retsu.v1.Schedule
+	36, // 18: retsu.v1.ClusterStatusResponse.nodes:type_name -> retsu.v1.Node
+	36, // 19: retsu.v1.AddNodeRequest.node:type_name -> retsu.v1.Node
+	5,  // 20: retsu.v1.Retsu.Enqueue:input_type -> retsu.v1.EnqueueRequest
+	8,  // 21: retsu.v1.Retsu.Lease:input_type -> retsu.v1.LeaseRequest
+	12, // 22: retsu.v1.Retsu.Settle:input_type -> retsu.v1.SettleRequest
+	15, // 23: retsu.v1.Retsu.GetJob:input_type -> retsu.v1.GetJobRequest
+	16, // 24: retsu.v1.Retsu.ListJobs:input_type -> retsu.v1.ListJobsRequest
+	18, // 25: retsu.v1.Retsu.CancelJob:input_type -> retsu.v1.CancelJobRequest
+	21, // 26: retsu.v1.Retsu.PutQueue:input_type -> retsu.v1.PutQueueRequest
+	24, // 27: retsu.v1.Retsu.ListQueues:input_type -> retsu.v1.ListQueuesRequest
+	26, // 28: retsu.v1.Retsu.RequeueDead:input_type -> retsu.v1.DeadRequest
+	26, // 29: retsu.v1.Retsu.PurgeDead:input_type -> retsu.v1.DeadRequest
+	28, // 30: retsu.v1.Retsu.DeleteQueue:input_type -> retsu.v1.DeleteQueueRequest
+	30, // 31: retsu.v1.Retsu.PutSchedule:input_type -> retsu.v1.PutScheduleRequest
+	32, // 32: retsu.v1.Retsu.DeleteSchedule:input_type -> retsu.v1.DeleteScheduleRequest
+	34, // 33: retsu.v1.Retsu.ListSchedules:input_type -> retsu.v1.ListSchedulesRequest
+	37, // 34: retsu.v1.Retsu.ClusterStatus:input_type -> retsu.v1.ClusterStatusRequest
+	39, // 35: retsu.v1.Retsu.AddNode:input_type -> retsu.v1.AddNodeRequest
+	41, // 36: retsu.v1.Retsu.RemoveNode:input_type -> retsu.v1.RemoveNodeRequest
+	43, // 37: retsu.v1.Retsu.StepDown:input_type -> retsu.v1.StepDownRequest
+	7,  // 38: retsu.v1.Retsu.Enqueue:output_type -> retsu.v1.EnqueueResponse
+	9,  // 39: retsu.v1.Retsu.Lease:output_type -> retsu.v1.LeaseResponse
+	13, // 40: retsu.v1.Retsu.Settle:output_type -> retsu.v1.SettleResponse
+	14, // 41: retsu.v1.Retsu.GetJob:output_type -> retsu.v1.Job
+	17, // 42: retsu.v1.Retsu.ListJobs:output_type -> retsu.v1.ListJobsResponse
+	19, // 43: retsu.v1.Retsu.CancelJob:output_type -> retsu.v1.CancelJobResponse
+	22, // 44: retsu.v1.Retsu.PutQueue:output_type -> retsu.v1.PutQueueResponse
+	25, // 45: retsu.v1.Retsu.ListQueues:output_type -> retsu.v1.ListQueuesResponse
+	27, // 46: retsu.v1.Retsu.RequeueDead:output_type -> retsu.v1.DeadResponse
+	27, // 47: retsu.v1.Retsu.PurgeDead:output_type -> retsu.v1.DeadResponse
+	29, // 48: retsu.v1.Retsu.DeleteQueue:output_type -> retsu.v1.DeleteQueueResponse
+	31, // 49: retsu.v1.Retsu.PutSchedule:output_type -> retsu.v1.Schedule
+	33, // 50: retsu.v1.Retsu.DeleteSchedule:output_type -> retsu.v1.DeleteScheduleResponse
+	35, // 51: retsu.v1.Retsu.ListSchedules:output_type -> retsu.v1.ListSchedulesResponse
+	38, // 52: retsu.v1.Retsu.ClusterStatus:output_type -> retsu.v1.ClusterStatusResponse
+	40, // 53: retsu.v1.Retsu.AddNode:output_type -> retsu.v1.AddNodeResponse
+	42, // 54: retsu.v1.Retsu.RemoveNode:output_type -> retsu.v1.RemoveNodeResponse
+	44, // 55: retsu.v1.Retsu.StepDown:output_type -> retsu.v1.StepDownResponse
+	38, // [38:56] is the sub-list for method output_type
+	20, // [20:38] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_retsu_v1_retsu_proto_init() }
@@ -3144,7 +3334,7 @@ func file_retsu_v1_retsu_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_retsu_v1_retsu_proto_rawDesc), len(file_retsu_v1_retsu_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      3,
 			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   1,

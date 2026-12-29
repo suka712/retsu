@@ -16,9 +16,11 @@ type index struct {
 }
 
 type block struct {
-	base uint64    // of its ids, over 64
-	has  [4]uint64 // by JobState, less one
+	base uint64                    // of its ids, over 64
+	has  [len(counts{}) - 1]uint64 // by JobState, less one
 }
+
+func (b *block) none() bool { return *b == block{base: b.base} }
 
 // move records that a job went from one state to another, where UNSPECIFIED
 // stands for not being in the queue. Jobs must be added in id order.
@@ -36,7 +38,7 @@ func (x *index) move(id uint64, from, to pb.JobState) {
 		return
 	}
 	// A block can fill up again only if it is the last, as ids are not reused.
-	if b.has == [4]uint64{} && i < len(x.blocks)-1 {
+	if b.none() && i < len(x.blocks)-1 {
 		x.empty++
 		x.compact()
 	}
@@ -65,7 +67,7 @@ func (x *index) compact() {
 	if x.empty < 64 || x.empty < len(x.blocks)/2 {
 		return
 	}
-	x.blocks = slices.DeleteFunc(x.blocks, func(b block) bool { return b.has == [4]uint64{} })
+	x.blocks = slices.DeleteFunc(x.blocks, func(b block) bool { return b.none() })
 	x.empty = 0
 	if cap(x.blocks) > 4*len(x.blocks) {
 		x.blocks = slices.Clone(x.blocks)
@@ -83,7 +85,9 @@ func (x *index) each(s pb.JobState, after uint64, f func(id uint64) bool) {
 		b := &x.blocks[i]
 		var set uint64
 		if s == pb.JobState_JOB_STATE_UNSPECIFIED {
-			set = b.has[0] | b.has[1] | b.has[2] | b.has[3]
+			for _, has := range b.has {
+				set |= has
+			}
 		} else {
 			set = b.has[s-1]
 		}

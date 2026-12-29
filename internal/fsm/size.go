@@ -19,14 +19,15 @@ type Size struct {
 	Payloads int64 // those that may be left on disk
 }
 
-func (s Size) Plus(t Size) Size { return Size{s.Records + t.Records, s.Payloads + t.Payloads} }
+func (s Size) Plus(t Size) Size  { return Size{s.Records + t.Records, s.Payloads + t.Payloads} }
+func (s Size) Minus(t Size) Size { return Size{s.Records - t.Records, s.Payloads - t.Payloads} }
 
 // usage is the size of the state, and how much of its payloads is in memory.
 type usage struct {
 	Size
 	held   int64
 	recent deque // the jobs whose payloads those are, oldest first
-	stale  int   // entries of recent whose payload is no longer in memory
+	stale  int   // entries of recent that are no longer spillable
 }
 
 func (j *job) length() int {
@@ -37,10 +38,13 @@ func (j *job) length() int {
 }
 
 func (j *job) size() (s Size) {
-	s.Records = int64(jobOverhead + len(j.kind) + len(j.schedule) + len(j.lastError))
+	s.Records = int64(jobOverhead+len(j.kind)+len(j.schedule)+len(j.lastError)) + j.links.size()
 	s.add(j.length())
 	return s
 }
+
+// spillable reports whether the payload is in memory and worth moving out.
+func (j *job) spillable() bool { return j.payload != nil && len(j.payload) > smallPayload }
 
 func (s *Size) add(payload int) {
 	if payload <= smallPayload {
@@ -59,6 +63,9 @@ func SizeOf(jobs ...*pb.NewJob) (s Size) {
 		s.add(len(j.Payload))
 		if j.UniqueKey != "" {
 			s.Records += int64(keyOverhead + len(j.UniqueKey))
+		}
+		if n := len(j.After) + len(j.AfterIndex); n > 0 {
+			s.Records += (&links{after: make([]uint64, n)}).size()
 		}
 	}
 	return s
@@ -81,7 +88,7 @@ func (f *FSM) Held() int64 {
 // count adds a new job to the usage.
 func (f *FSM) count(j *job) {
 	f.usage.Size = f.usage.Plus(j.size())
-	if j.payload != nil && j.length() > smallPayload {
+	if j.spillable() {
 		f.held += int64(len(j.payload))
 		if f.Disk != nil {
 			f.recent.pushBack(j)
@@ -91,10 +98,8 @@ func (f *FSM) count(j *job) {
 
 // uncount takes a job that is gone back out, along with its payload.
 func (f *FSM) uncount(j *job) {
-	s := j.size()
-	f.Records -= s.Records
-	f.Payloads -= s.Payloads
-	if j.payload != nil && j.length() > smallPayload {
+	f.usage.Size = f.usage.Minus(j.size())
+	if j.spillable() {
 		f.held -= int64(len(j.payload))
 		if f.Disk != nil {
 			f.stale++
@@ -106,7 +111,7 @@ func (f *FSM) uncount(j *job) {
 	j.payload, j.ref = nil, noRef
 	// Most jobs are done long before their payload would be moved out.
 	if f.stale > 1024 && f.stale > f.recent.n/2 {
-		f.recent.drop(func(j *job) bool { return j.payload == nil })
+		f.recent.drop(func(j *job) bool { return !j.spillable() })
 		f.stale = 0
 	}
 }

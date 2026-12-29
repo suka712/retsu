@@ -24,6 +24,7 @@ type job struct {
 	payload     []byte      // nil if it is only on disk
 	ref         payload.Ref // where it is on disk, if it is
 	uniq        *unique
+	links       *links // nil unless it runs after other jobs
 	lastError   string
 	worker      string
 	schedule    string
@@ -36,6 +37,9 @@ type job struct {
 	priority    uint8
 	state       pb.JobState // unspecified once the job has been removed
 }
+
+// counts is how many jobs there are in each JobState.
+type counts [7]uint64
 
 type unique struct {
 	timer
@@ -52,7 +56,7 @@ type queue struct {
 	cfg    *pb.QueueConfig
 	ready  [Priorities]deque
 	uniq   map[string]*unique
-	counts [5]uint64 // by JobState
+	counts counts
 	index  index
 	paid   int64 // see rate.go
 
@@ -70,6 +74,7 @@ func withDefaults(c *pb.QueueConfig) *pb.QueueConfig {
 		MaxJobs:         c.GetMaxJobs(),
 		RateJobs:        c.GetRateJobs(),
 		Weights:         c.GetWeights(),
+		DoneRetentionMs: max(c.GetDoneRetentionMs(), 0),
 	}
 	if out.MaxAttempts == 0 {
 		out.MaxAttempts = DefaultMaxAttempts
@@ -91,7 +96,8 @@ func withDefaults(c *pb.QueueConfig) *pb.QueueConfig {
 
 // unfinished is how many jobs are waiting or running.
 func (q *queue) unfinished() uint64 {
-	return q.counts[pb.JobState_JOB_STATE_READY] + q.counts[pb.JobState_JOB_STATE_SCHEDULED] + q.counts[pb.JobState_JOB_STATE_LEASED]
+	return q.counts[pb.JobState_JOB_STATE_READY] + q.counts[pb.JobState_JOB_STATE_SCHEDULED] +
+		q.counts[pb.JobState_JOB_STATE_LEASED] + q.counts[pb.JobState_JOB_STATE_WAITING]
 }
 
 // available is how many jobs could be leased at this time.
@@ -163,6 +169,8 @@ func (q *queue) info() *pb.QueueInfo {
 		Ready:         q.counts[pb.JobState_JOB_STATE_READY],
 		Scheduled:     q.counts[pb.JobState_JOB_STATE_SCHEDULED],
 		Leased:        q.counts[pb.JobState_JOB_STATE_LEASED],
+		Waiting:       q.counts[pb.JobState_JOB_STATE_WAITING],
+		Done:          q.counts[pb.JobState_JOB_STATE_DONE],
 		Dead:          q.counts[pb.JobState_JOB_STATE_DEAD],
 		EnqueuedTotal: q.enqueued, CompletedTotal: q.completed,
 		RetriedTotal: q.retried, DeadTotal: q.died, ExpiredTotal: q.expired,

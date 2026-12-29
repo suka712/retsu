@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/suka712/retsu/internal/fsm"
 	"github.com/suka712/retsu/internal/node"
 	"github.com/suka712/retsu/internal/server"
 	"google.golang.org/grpc"
@@ -206,7 +207,8 @@ func TestPartitions(t *testing.T) {
 		cfg.MaxBytes = 4 << 20 // half of the payloads go to disk
 	})
 	c.leader()
-	w := startWorkload(t, c.addrs())
+	c.waitForVersion(fsm.Version)
+	w := startWorkload(t, c.addrs(), true)
 	hold := func(r *rand.Rand) { time.Sleep(500*time.Millisecond + time.Duration(r.IntN(1500))*time.Millisecond) }
 
 	nemesis(t, *chaosTime, map[string]func(*rand.Rand){

@@ -162,6 +162,9 @@ func (f *FSM) read(rc io.ReadCloser) error {
 	sortJobs(f.loaded)
 	for _, j := range f.loaded {
 		j.q.index.move(j.id, pb.JobState_JOB_STATE_UNSPECIFIED, j.state)
+		if j.links != nil {
+			f.await(j)
+		}
 	}
 	slices.SortFunc(f.loaded, func(a, b *job) int { return cmp.Compare(a.order, b.order) })
 	for _, j := range f.loaded {
@@ -201,6 +204,12 @@ func (f *FSM) load(rec *pb.SnapshotRecord, files map[uint32]*payload.File) error
 			priority: uint8(p.Priority), attempt: p.Attempt, maxAttempts: p.MaxAttempts,
 			enqueuedAt: p.EnqueuedAtMs, lastError: p.LastError, schedule: p.Schedule,
 			order: rec.Order,
+		}
+		if len(p.After) > 0 {
+			j.links = &links{after: p.After, pending: p.WaitingFor, whenDead: p.WhenDead}
+			if p.State == pb.JobState_JOB_STATE_WAITING {
+				j.links.notBefore = p.DueMs
+			}
 		}
 		if j.order == 0 {
 			j.order = f.nextOrder

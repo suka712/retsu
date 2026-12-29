@@ -16,15 +16,17 @@ func TestHandEncodedJob(t *testing.T) {
 		timer: timer{id: 1, at: -2, pos: 3}, q: q, kind: "kind", payload: []byte("payload"),
 		uniq: &unique{q: q, key: "key"}, lastError: "error", worker: "worker", schedule: "schedule",
 		enqueuedAt: 1 << 40, token: 1<<64 - 1, attempt: 5, maxAttempts: 6, priority: 7, state: pb.JobState_JOB_STATE_LEASED,
+		links: &links{after: []uint64{300, 2, 1}, pending: []uint64{2, 300}, whenDead: pb.WhenDead_WHEN_DEAD_RUN},
 	}
+	waiting := &job{timer: timer{id: 9}, q: q, state: pb.JobState_JOB_STATE_WAITING, links: &links{after: []uint64{4}, pending: []uint64{4}, notBefore: 77}}
 	want := j.proto()
 	fields := want.ProtoReflect().Descriptor().Fields()
 	for i := range fields.Len() {
-		if f := fields.Get(i); !want.ProtoReflect().Has(f) {
+		if f := fields.Get(i); f.Name() != "result" && !want.ProtoReflect().Has(f) {
 			t.Errorf("give the job in this test a %s, and check that appendJob writes it", f.Name())
 		}
 	}
-	for _, j := range []*job{j, {timer: timer{id: 9}, q: q}} {
+	for _, j := range []*job{j, waiting, {timer: timer{id: 9}, q: q}} {
 		var got pb.Job
 		if err := proto.Unmarshal(appendJob(nil, j), &got); err != nil || !proto.Equal(&got, j.proto()) {
 			t.Errorf("encoded %v as %v, %v", j.proto(), &got, err)

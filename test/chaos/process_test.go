@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/suka712/retsu/internal/fsm"
 )
 
 type proc struct {
@@ -21,6 +23,10 @@ type proc struct {
 	bin      string
 	args     []string
 	cmd      *exec.Cmd
+}
+
+func (x *proc) runsVersion(v uint32) bool {
+	return slices.Contains(x.metrics(), fmt.Sprint("retsu_cluster_version ", v))
 }
 
 // processes runs real server processes, so they can be killed outright. They
@@ -175,7 +181,10 @@ func TestProcessFaults(t *testing.T) {
 	// the cluster version is raised, which faults can put off, all must fit.
 	p := startProcesses(t, 3, "-election-timeout", "300ms", "-max-memory", "4M", "-snapshot-every", "64K")
 	p.leader()
-	w := startWorkload(t, p.addrs)
+	for _, x := range p.procs {
+		waitFor(t, x.id+" to run the newest version", func() bool { return x.runsVersion(fsm.Version) })
+	}
+	w := startWorkload(t, p.addrs, true)
 	hold := func(r *rand.Rand) { time.Sleep(300*time.Millisecond + time.Duration(r.IntN(1500))*time.Millisecond) }
 
 	nemesis(t, *chaosTime, map[string]func(*rand.Rand){

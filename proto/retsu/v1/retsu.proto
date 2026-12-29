@@ -46,6 +46,19 @@ enum JobState {
   JOB_STATE_SCHEDULED = 2;
   JOB_STATE_LEASED = 3;
   JOB_STATE_DEAD = 4;
+  // For other jobs to finish.
+  JOB_STATE_WAITING = 5;
+  // Finished, and kept for the queue's done_retention_ms.
+  JOB_STATE_DONE = 6;
+}
+
+// What becomes of a job when one that it is to run after dies. If that one is
+// removed before it finishes, the job dies too unless it is to run regardless.
+enum WhenDead {
+  // Go on waiting, as the dead job may be requeued.
+  WHEN_DEAD_WAIT = 0;
+  WHEN_DEAD_DIE = 1;
+  WHEN_DEAD_RUN = 2;
 }
 
 message NewJob {
@@ -65,6 +78,12 @@ message NewJob {
   // at least unique_ttl_ms from enqueue.
   string unique_key = 8;
   int64 unique_ttl_ms = 9;
+  // Jobs that have to finish first. They must exist, so one that has finished
+  // must be in a queue that keeps such jobs.
+  repeated uint64 after = 10;
+  // The same for jobs earlier in the same request, by their position in it.
+  repeated uint32 after_index = 11;
+  WhenDead when_dead = 12;
 }
 
 message EnqueueRequest {
@@ -105,12 +124,14 @@ message LeasedJob {
   uint32 max_attempts = 7;
   int64 enqueued_at_ms = 8;
   int64 lease_until_ms = 9;
+  // The jobs that it was to run after.
+  repeated uint64 after = 10;
 }
 
 message Settlement {
   enum Action {
     ACTION_UNSPECIFIED = 0;
-    // Done; the job is removed.
+    // Done; the job is removed, or kept if the queue has a done_retention_ms.
     ACTION_ACK = 1;
     // Failed; retry with backoff, or dead-letter once attempts run out.
     ACTION_NACK = 2;
@@ -127,6 +148,8 @@ message Settlement {
   string error = 4;
   // EXTEND: new lease length. NACK: overrides backoff when non-zero.
   int64 duration_ms = 5;
+  // ACK: kept with the job, if that is.
+  bytes result = 6;
 }
 
 message SettleRequest {
@@ -149,13 +172,20 @@ message Job {
   uint32 attempt = 7;
   uint32 max_attempts = 8;
   int64 enqueued_at_ms = 9;
-  // SCHEDULED: when it becomes ready. LEASED: lease expiry. DEAD: purge time.
+  // SCHEDULED: when it becomes ready. LEASED: lease expiry. DEAD, DONE: purge
+  // time. WAITING: when it may run at the earliest, if it was enqueued with a delay.
   int64 due_ms = 10;
   string last_error = 11;
   string worker = 12;
   uint64 token = 13;
   string unique_key = 14;
   string schedule = 15;
+  repeated uint64 after = 16;
+  // Those of after that have yet to finish.
+  repeated uint64 waiting_for = 17;
+  WhenDead when_dead = 18;
+  // DONE: what the worker reported. The payload is no longer there then.
+  bytes result = 19;
 }
 
 message GetJobRequest {
@@ -200,6 +230,8 @@ message QueueConfig {
   // How often each priority has its turn, relative to the others that have jobs.
   // One without a weight waits for those that have. Empty means strict priority.
   repeated uint32 weights = 11;
+  // How long finished jobs are kept; 0 is not at all.
+  int64 done_retention_ms = 12;
 }
 
 message PutQueueRequest {
@@ -221,6 +253,8 @@ message QueueInfo {
   uint64 retried_total = 9;
   uint64 dead_total = 10;
   uint64 expired_total = 11;
+  uint64 waiting = 12;
+  uint64 done = 13;
 }
 
 message ListQueuesRequest {}

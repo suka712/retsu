@@ -246,6 +246,9 @@ func call[T any](ctx context.Context, c *Client, timeout time.Duration, f func(c
 		case codes.Unavailable, codes.DeadlineExceeded, codes.Canceled:
 			c.setLeader(addr, "")
 		case codes.NotFound:
+			if m := st.Message(); m != "not found" {
+				return zero, fmt.Errorf("%w: %s", ErrNotFound, m)
+			}
 			return zero, ErrNotFound
 		case codes.ResourceExhausted:
 			for _, d := range st.Details() {
@@ -303,7 +306,27 @@ type Job struct {
 	// instead, until it finishes or dies and UniqueFor has passed.
 	UniqueKey string
 	UniqueFor time.Duration
+
+	// After holds the job back until these jobs have finished, whatever queues they
+	// are in. They must exist: one that may have finished by now is only known if
+	// its queue has a DoneRetention, or else the job fails with ErrNotFound.
+	After []uint64
+	// AfterIndex is the same for jobs earlier in the same EnqueueMany call, by
+	// their position in it. So a whole workflow can be added at once.
+	AfterIndex []int
+	// WhenDead says what to do if one of those dies.
+	WhenDead WhenDead
 }
+
+// WhenDead is what becomes of a job when one that it is to run after dies. If that
+// one is cancelled or purged the job dies too, unless it is to RunAnyway.
+type WhenDead int
+
+const (
+	WaitForRequeue WhenDead = iota // go on waiting: it may be requeued and finish yet
+	DieToo
+	RunAnyway
+)
 
 func (j Job) proto() *pb.NewJob {
 	p := &pb.NewJob{
@@ -313,6 +336,10 @@ func (j Job) proto() *pb.NewJob {
 	}
 	if !j.RunAt.IsZero() {
 		p.RunAtMs = j.RunAt.UnixMilli()
+	}
+	p.After, p.WhenDead = j.After, pb.WhenDead(j.WhenDead)
+	for _, i := range j.AfterIndex {
+		p.AfterIndex = append(p.AfterIndex, uint32(i))
 	}
 	return p
 }

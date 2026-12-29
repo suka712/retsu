@@ -565,6 +565,17 @@ func randomOp(r *rand.Rand, now int64, held *[]*pb.LeasedJob) *pb.Op {
 		seq := uint64(now/2000) + r.Uint64N(8)
 		return &pb.Session{ClientId: 1 + r.Uint64N(3), Seq: seq, AckBelow: seq - min(seq, 6)}
 	}
+	after := func(jobs ...*pb.NewJob) []*pb.NewJob {
+		for i, n := range jobs {
+			for ; len(*held) > 0 && r.IntN(4) == 0; n.WhenDead = pb.WhenDead(r.IntN(3)) {
+				n.After = append(n.After, (*held)[r.IntN(len(*held))].Id)
+			}
+			for ; i > 0 && r.IntN(4) == 0; n.WhenDead = pb.WhenDead(r.IntN(3)) {
+				n.AfterIndex = append(n.AfterIndex, uint32(r.IntN(i)))
+			}
+		}
+		return jobs
+	}
 	newJob := func() *pb.NewJob {
 		n := &pb.NewJob{Queue: queue, Kind: "k", Payload: []byte{byte(r.Int())}, Priority: r.Uint32N(12), MaxAttempts: r.Uint32N(4)}
 		if r.IntN(3) == 0 {
@@ -577,7 +588,7 @@ func randomOp(r *rand.Rand, now int64, held *[]*pb.LeasedJob) *pb.Op {
 	}
 	switch x := r.IntN(100); {
 	case x < 35:
-		return &pb.Op{Op: &pb.Op_Enqueue{Enqueue: &pb.EnqueueRequest{Session: session(), Jobs: []*pb.NewJob{newJob(), newJob()}}}}
+		return &pb.Op{Op: &pb.Op_Enqueue{Enqueue: &pb.EnqueueRequest{Session: session(), Jobs: after(newJob(), newJob(), newJob())}}}
 	case x < 60:
 		return &pb.Op{Op: &pb.Op_Lease{Lease: &pb.LeaseRequest{Queue: queue, Worker: "w", MaxJobs: 1 + r.Uint32N(4), LeaseMs: 1 + r.Int64N(3000)}}}
 	case x < 85 && len(*held) > 0:
@@ -589,7 +600,7 @@ func randomOp(r *rand.Rand, now int64, held *[]*pb.LeasedJob) *pb.Op {
 			*held = append(*held, j)
 		}
 		return &pb.Op{Op: &pb.Op_Settle{Settle: &pb.SettleRequest{Session: session(), Settlements: []*pb.Settlement{
-			{Id: j.Id, Token: j.Token, Action: a, Error: "e", DurationMs: r.Int64N(2000)}}}}}
+			{Id: j.Id, Token: j.Token, Action: a, Error: "e", DurationMs: r.Int64N(2000), Result: bytes.Repeat([]byte{byte(r.Int())}, r.IntN(3)*r.IntN(100))}}}}}
 	case x < 87:
 		return &pb.Op{Op: &pb.Op_Cancel{Cancel: &pb.CancelJobRequest{Id: r.Uint64N(uint64(now/100) + 1)}}}
 	case x < 89:
@@ -599,7 +610,8 @@ func randomOp(r *rand.Rand, now int64, held *[]*pb.LeasedJob) *pb.Op {
 		}
 		return &pb.Op{Op: &pb.Op_PutQueue{PutQueue: &pb.PutQueueRequest{Name: queue, Config: &pb.QueueConfig{
 			MaxInFlight: r.Uint32N(6), MaxJobs: r.Uint64N(3) * 20, Paused: r.IntN(8) == 0, MaxAttempts: 1 + r.Uint32N(4), DeadRetentionMs: 1 + r.Int64N(60000),
-			RateJobs: r.Uint32N(3) * r.Uint32N(20), RatePeriodMs: r.Int64N(3000), RateBurst: r.Uint32N(5), Weights: weights}}}}
+			RateJobs: r.Uint32N(3) * r.Uint32N(20), RatePeriodMs: r.Int64N(3000), RateBurst: r.Uint32N(5), Weights: weights,
+			DoneRetentionMs: max(0, r.Int64N(20000)-10000)}}}}
 	case x < 90:
 		return &pb.Op{Op: &pb.Op_RequeueDead{RequeueDead: &pb.DeadRequest{Queue: queue}}}
 	case x < 91 && r.IntN(4) == 0:
@@ -620,10 +632,10 @@ func randomOp(r *rand.Rand, now int64, held *[]*pb.LeasedJob) *pb.Op {
 // check recomputes the derived state and compares.
 func check(t *testing.T, f *FSM) {
 	t.Helper()
-	counts := map[*queue]*[5]uint64{}
+	wants := map[*queue]*counts{}
 	timers, size := 0, Size{}
 	for _, q := range f.queues {
-		counts[q] = &[5]uint64{}
+		wants[q] = &counts{}
 		size.Records += queueOverhead
 		for _, u := range q.uniq {
 			size.Records += u.size()
@@ -634,8 +646,8 @@ func check(t *testing.T, f *FSM) {
 		if id != j.id || j.state == pb.JobState_JOB_STATE_UNSPECIFIED {
 			t.Fatalf("bad job %d: %+v", id, j)
 		}
-		counts[j.q][j.state]++
-		if (j.pos != 0) != (j.state != pb.JobState_JOB_STATE_READY) {
+		wants[j.q][j.state]++
+		if (j.pos != 0) != (j.state != pb.JobState_JOB_STATE_READY && j.state != pb.JobState_JOB_STATE_WAITING) {
 			t.Fatalf("job %d is %v with timer pos %d", id, j.state, j.pos)
 		}
 		if j.pos != 0 {
@@ -645,7 +657,8 @@ func check(t *testing.T, f *FSM) {
 			t.Fatalf("job %d lost its key", id)
 		}
 	}
-	for q, c := range counts {
+	checkLinks(t, f)
+	for q, c := range wants {
 		if q.paid > f.now*1_000_000 {
 			t.Fatalf("queue %s handed out more than its rate allows", q.name)
 		}
@@ -664,11 +677,32 @@ func check(t *testing.T, f *FSM) {
 				return true
 			})
 			if s == 0 {
-				n += c[1] + c[2] + c[3] + c[4]
+				for _, more := range c {
+					n += more
+				}
 			}
 			if n != 0 {
 				t.Fatalf("queue %s is off by %d jobs that are %v", q.name, int64(n), pb.JobState(s))
 			}
+		}
+	}
+	if f.Disk != nil {
+		listed, stale := map[*job]bool{}, 0
+		f.recent.each(func(j *job) {
+			if !j.spillable() {
+				stale++
+			} else if listed[j] {
+				t.Fatalf("the payload of job %d is listed twice", j.id)
+			}
+			listed[j] = true
+		})
+		for id, j := range f.jobs {
+			if j.spillable() && !listed[j] {
+				t.Fatalf("the payload of job %d would never leave memory", id)
+			}
+		}
+		if stale != f.stale {
+			t.Fatalf("%d payloads listed are no longer in memory, not %d", stale, f.stale)
 		}
 	}
 	if size != f.usage.Size {

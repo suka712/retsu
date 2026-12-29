@@ -7,6 +7,7 @@ Redis, no Postgres, one binary.
 - **At-least-once delivery** with leases, automatic renewal and fencing tokens
 - **Retries** with exponential backoff and jitter, then a **dead-letter queue**
 - **Priorities**, strict or weighted, delayed jobs, pausing
+- **Workflows**: jobs that run after others, and the results of finished ones
 - **Limits per queue** on rate, concurrency and size
 - **Cron schedules** with time zones, fired once per tick across the cluster
 - **Safe client retries**: an enqueue retried through a failover is applied once
@@ -65,6 +66,22 @@ across all workers and through a failover. Retries count too.
 
 Higher priorities go first, however long the others have waited. With `Weights` they
 take turns instead, some more often than others.
+
+A job can wait for others to finish, in any queue. `EnqueueMany` adds a whole workflow
+at once, or none of it:
+
+```go
+c.EnqueueMany(ctx, []retsu.Job{
+	{Queue: "etl", Kind: "fetch", Payload: north},
+	{Queue: "etl", Kind: "fetch", Payload: south},
+	{Queue: "etl", Kind: "report", AfterIndex: []int{0, 1}},
+})
+```
+
+If one of those dies, the job goes on waiting for it to be requeued, dies too, or runs
+anyway, as `WhenDead` says. In a queue with a `DoneRetention`, finished jobs are kept for
+that long with what the handler put in `Task.Result`, so a later job can read it with
+`Client.Job` and the ids in `Task.After`.
 
 `DeleteQueue` removes a queue for good, along with its jobs if told to.
 
@@ -160,7 +177,8 @@ replicas agree.
   one node at a time.
 
 In the first two, nodes take a snapshot every second and have room for only part of the
-payloads, so that jobs also pass through files and snapshots on their way.
+payloads, so that jobs also pass through files and snapshots on their way. One enqueue
+in ten is a workflow, whose jobs must run in their order.
 
 Last soak, three runs of four minutes under the race detector: 788 faults, 1,218,009
 jobs accepted, none lost, none duplicated, and all replicas identical.
@@ -307,7 +325,8 @@ rather than summing across nodes.
 
 - Every node holds every job: about 260 bytes of it in memory, the payload on disk.
 - One Raft group: adding nodes adds safety, not throughput.
-- Completed jobs are not kept; only counters remain.
+- Finished jobs are kept only if the queue says so, and then without their payload.
+- A job can wait for at most 1,000 others, and at most 10,000 can wait for the same one.
 - Payloads are limited to 256 KiB, and a request to 4 MiB or 10,000 jobs.
 - raft-wal, which stores the log, still calls itself experimental.
 

@@ -128,7 +128,7 @@ func (n *Node) ride(batch []*proposal, now int64) []*proposal {
 	for _, p := range batch {
 		if o, ok := p.op.Op.(*pb.Op_Enqueue); ok {
 			for _, j := range o.Enqueue.Jobs {
-				if j.DelayMs <= 0 && j.RunAtMs <= now {
+				if j.DelayMs <= 0 && j.RunAtMs <= now && len(j.After)+len(j.AfterIndex) == 0 {
 					adds[j.Queue]++
 				}
 			}

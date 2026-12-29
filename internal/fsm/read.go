@@ -137,20 +137,23 @@ func (p *page) add(j *job) {
 
 func (p *page) load(d *Disk) error {
 	for i, m := range p.jobs {
-		if m.Payload != nil || p.refs[i].IsZero() {
-			continue
+		if m.Payload == nil && !p.refs[i].IsZero() {
+			b, err := p.refs[i].Read()
+			if err != nil {
+				d.Fail(err)
+				return err
+			}
+			m.Payload = b
 		}
-		b, err := p.refs[i].Read()
-		if err != nil {
-			d.Fail(err)
-			return err
+		if m.State == pb.JobState_JOB_STATE_DONE {
+			m.Result, m.Payload = m.Payload, nil
 		}
-		m.Payload = b
 	}
 	return nil
 }
 
-// proto leaves out the payload if it is only on disk.
+// proto leaves out the payload if it is only on disk. As in a job, the payload of one
+// that is DONE is the result.
 func (j *job) proto() *pb.Job {
 	p := &pb.Job{
 		Id: j.id, Queue: j.q.name, Kind: j.kind, Payload: j.payload,
@@ -163,6 +166,12 @@ func (j *job) proto() *pb.Job {
 	}
 	if j.uniq != nil {
 		p.UniqueKey = j.uniq.key
+	}
+	if l := j.links; l != nil {
+		p.After, p.WaitingFor, p.WhenDead = l.after, l.pending, l.whenDead
+		if j.state == pb.JobState_JOB_STATE_WAITING {
+			p.DueMs = l.notBefore
+		}
 	}
 	return p
 }

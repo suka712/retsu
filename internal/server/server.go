@@ -99,7 +99,7 @@ func toStatus(err error) error {
 		return st.Err()
 	case errors.Is(err, node.ErrUncertain):
 		return status.Error(codes.Unavailable, err.Error())
-	case errors.Is(err, fsm.ErrNotFound):
+	case errors.Is(err, fsm.ErrNotFound), errors.As(err, new(fsm.AfterError)):
 		return status.Error(codes.NotFound, err.Error())
 	case errors.Is(err, fsm.ErrNotEmpty):
 		return status.Error(codes.FailedPrecondition, err.Error())
@@ -147,6 +147,10 @@ func checkJob(j *pb.NewJob) error {
 		return invalid("priority must be below %d", fsm.Priorities)
 	case j.DelayMs < 0 || j.RunAtMs < 0 || j.UniqueTtlMs < 0:
 		return invalid("times must not be negative")
+	case len(j.After)+len(j.AfterIndex) > fsm.MaxAfter:
+		return invalid("a job can wait for at most %d others", fsm.MaxAfter)
+	case pb.WhenDead_name[int32(j.WhenDead)] == "":
+		return invalid("unknown when_dead %v", j.WhenDead)
 	}
 	return nil
 }
@@ -155,9 +159,14 @@ func (s *server) Enqueue(ctx context.Context, r *pb.EnqueueRequest) (*pb.Enqueue
 	if len(r.Jobs) == 0 || len(r.Jobs) > MaxJobs {
 		return nil, invalid("a request must have 1 to %d jobs", MaxJobs)
 	}
-	for _, j := range r.Jobs {
+	for i, j := range r.Jobs {
 		if err := checkJob(j); err != nil {
 			return nil, err
+		}
+		for _, k := range j.AfterIndex {
+			if int(k) >= i {
+				return nil, invalid("job %d of the request can only wait for those before it, not for %d", i, k)
+			}
 		}
 	}
 	return propose[*pb.EnqueueResponse](ctx, s, &pb.Op{Op: &pb.Op_Enqueue{Enqueue: r}})
@@ -197,6 +206,8 @@ func (s *server) Settle(ctx context.Context, r *pb.SettleRequest) (*pb.SettleRes
 			return nil, invalid("extend needs a duration_ms")
 		case len(x.Error) > maxErrorLen:
 			return nil, invalid("error is limited to %d bytes", maxErrorLen)
+		case len(x.Result) > MaxPayload:
+			return nil, invalid("result is %d bytes; the limit is %d", len(x.Result), MaxPayload)
 		}
 	}
 	return propose[*pb.SettleResponse](ctx, s, &pb.Op{Op: &pb.Op_Settle{Settle: r}})
@@ -238,7 +249,7 @@ func (s *server) PutQueue(ctx context.Context, r *pb.PutQueueRequest) (*pb.PutQu
 	if err := checkName("queue", r.Name); err != nil {
 		return nil, err
 	}
-	if c := r.Config; c.GetBackoffBaseMs() < 0 || c.GetBackoffMaxMs() < 0 || c.GetDeadRetentionMs() < 0 {
+	if c := r.Config; c.GetBackoffBaseMs() < 0 || c.GetBackoffMaxMs() < 0 || c.GetDeadRetentionMs() < 0 || c.GetDoneRetentionMs() < 0 {
 		return nil, invalid("durations must not be negative")
 	}
 	switch c := r.Config; {
@@ -286,6 +297,9 @@ func (s *server) PutSchedule(ctx context.Context, r *pb.PutScheduleRequest) (*pb
 	}
 	if err := checkJob(r.Job); err != nil {
 		return nil, err
+	}
+	if len(r.Job.After)+len(r.Job.AfterIndex) > 0 {
+		return nil, invalid("a scheduled job cannot run after others")
 	}
 	now, ok := s.n.Now()
 	if !ok {

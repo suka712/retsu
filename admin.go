@@ -16,6 +16,7 @@ type QueueConfig struct {
 	MaxJobs       int           // unlimited; more enqueues fail with ErrQueueFull. Dead jobs do not count
 	Paused        bool          // hand out no jobs
 	DeadRetention time.Duration // 7 days
+	DoneRetention time.Duration // none; keeps finished jobs with their result, but not their payload
 
 	// RateLimit caps how many jobs are handed out per RatePeriod, retries
 	// included. They are spread evenly, but up to RateBurst that went unused may
@@ -36,7 +37,7 @@ type QueueConfig struct {
 func (c *Client) ConfigureQueue(ctx context.Context, name string, q QueueConfig) error {
 	req := &pb.PutQueueRequest{Name: name, Config: &pb.QueueConfig{
 		MaxAttempts: uint32(q.MaxAttempts), BackoffBaseMs: millis(q.BackoffBase), BackoffMaxMs: millis(q.BackoffMax),
-		MaxInFlight: uint32(q.MaxInFlight), MaxJobs: uint64(max(q.MaxJobs, 0)), Paused: q.Paused, DeadRetentionMs: millis(q.DeadRetention),
+		MaxInFlight: uint32(q.MaxInFlight), MaxJobs: uint64(max(q.MaxJobs, 0)), Paused: q.Paused, DeadRetentionMs: millis(q.DeadRetention), DoneRetentionMs: millis(q.DoneRetention),
 		RateJobs: uint32(max(q.RateLimit, 0)), RatePeriodMs: millis(q.RatePeriod), RateBurst: uint32(max(q.RateBurst, 0)),
 	}}
 	for _, w := range q.Weights {
@@ -56,7 +57,8 @@ func (c *Client) Queues(ctx context.Context) ([]*pb.QueueInfo, error) {
 	return res.GetQueues(), err
 }
 
-// Job looks up a job. Completed jobs are not kept and give ErrNotFound.
+// Job looks up a job. One that has finished gives ErrNotFound, unless its queue has
+// a DoneRetention.
 func (c *Client) Job(ctx context.Context, id uint64) (*pb.Job, error) {
 	return call(ctx, c, attemptTimeout, func(ctx context.Context, api pb.RetsuClient) (*pb.Job, error) {
 		return api.GetJob(ctx, &pb.GetJobRequest{Id: id})

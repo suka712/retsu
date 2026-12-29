@@ -18,6 +18,9 @@ import (
 // job may now be running elsewhere.
 var ErrLeaseLost = errors.New("retsu: lease lost")
 
+// maxResult is the server's limit. Results past it would never be accepted.
+const maxResult = 256 << 10
+
 var errShutdown = errors.New("retsu: worker shutting down")
 
 // Task is a job being handled.
@@ -32,6 +35,12 @@ type Task struct {
 	// Token increases with every lease granted by the cluster. Pass it to
 	// systems that can reject writes older than ones they have already seen.
 	Token uint64
+	// After are the jobs that this one was to run after, as given to Enqueue, with
+	// those of AfterIndex last. Client.Job returns their results, if they are kept.
+	After []uint64
+	// Result may be set by the handler. It is kept with the job if the queue has a
+	// DoneRetention, and is limited to 256 KiB.
+	Result []byte
 }
 
 // Handler processes a job. Returning nil completes it; an error retries it with
@@ -213,12 +222,17 @@ func (r *run) fetch(ctx, hctx context.Context, slots chan struct{}, wg *sync.Wai
 
 func (r *run) handle(ctx context.Context, j *pb.LeasedJob) *pb.Settlement {
 	s := &pb.Settlement{Id: j.Id, Token: j.Token, Action: pb.Settlement_ACTION_ACK}
-	err := r.invoke(ctx, &Task{
+	t := &Task{
 		ID: j.Id, Kind: j.Kind, Payload: j.Payload, Priority: int(j.Priority),
 		Attempt: int(j.Attempt), MaxAttempts: int(j.MaxAttempts),
-		EnqueuedAt: time.UnixMilli(j.EnqueuedAtMs), Token: j.Token,
-	})
+		EnqueuedAt: time.UnixMilli(j.EnqueuedAtMs), Token: j.Token, After: j.After,
+	}
+	err := r.invoke(ctx, t)
+	if err == nil && len(t.Result) > maxResult {
+		err = fmt.Errorf("the result is %d bytes and the limit is %d", len(t.Result), maxResult)
+	}
 	if err == nil {
+		s.Result = t.Result
 		return s
 	}
 	var (
@@ -254,15 +268,15 @@ func (r *run) settleLoop() {
 	defer wg.Wait()
 	for s := range r.settle {
 		inFlight <- struct{}{}
-		batch := []*pb.Settlement{s}
+		batch, size := []*pb.Settlement{s}, len(s.Result)
 	gather:
-		for len(batch) < 1000 {
+		for len(batch) < 1000 && size < 1<<20 {
 			select {
 			case s, ok := <-r.settle:
 				if !ok {
 					break gather
 				}
-				batch = append(batch, s)
+				batch, size = append(batch, s), size+len(s.Result)
 			default:
 				break gather
 			}

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -433,6 +434,84 @@ func TestQueueFull(t *testing.T) {
 	}
 	work(t, retsu.Worker{Client: c, Handler: func(context.Context, *retsu.Task) error { return nil }})
 	eventually(t, "room again", func() bool { _, err := c.Enqueue(ctx, retsu.Job{Queue: "q"}); return err == nil })
+}
+
+// TestWorkflow adds a whole workflow in one call: fetch two parts, then add them up
+// from their results.
+func TestWorkflow(t *testing.T) {
+	c, ctx := single(t)
+	if err := c.ConfigureQueue(ctx, "q", retsu.QueueConfig{DoneRetention: time.Hour, BackoffBase: time.Millisecond}); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := c.EnqueueMany(ctx, []retsu.Job{
+		{Queue: "q", Kind: "fetch", Payload: []byte("20")},
+		{Queue: "q", Kind: "fetch", Payload: []byte("22")},
+		{Queue: "q", Kind: "sum", AfterIndex: []int{0, 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last, err := c.Enqueue(ctx, retsu.Job{Queue: "q", Kind: "report", After: []uint64{jobs[2].ID}, WhenDead: retsu.DieToo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &retsu.Worker{Client: c, Queue: "q", Handler: retsu.Kinds(map[string]retsu.Handler{
+		"fetch": func(_ context.Context, t *retsu.Task) error {
+			if t.Attempt == 1 {
+				return errors.New("try again")
+			}
+			t.Result = t.Payload
+			return nil
+		},
+		"sum": func(ctx context.Context, t *retsu.Task) error {
+			sum := 0
+			for _, id := range t.After {
+				j, err := c.Job(ctx, id)
+				if err != nil {
+					return retsu.Permanent(err)
+				}
+				n, _ := strconv.Atoi(string(j.Result))
+				sum += n
+			}
+			t.Result = strconv.AppendInt(nil, int64(sum), 10)
+			return nil
+		},
+		"report": func(context.Context, *retsu.Task) error { return retsu.Permanent(errors.New("no paper")) },
+	})}
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	go w.Run(run)
+	for {
+		j, err := c.Job(ctx, last.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if j.State == pb.JobState_JOB_STATE_DEAD {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if j, err := c.Job(ctx, jobs[2].ID); err != nil || string(j.Result) != "42" || j.State != pb.JobState_JOB_STATE_DONE {
+		t.Errorf("got %v, %v", j, err)
+	}
+
+	for what, n := range map[string][]retsu.Job{
+		"an unknown job": {{Queue: "q", After: []uint64{1 << 40}}},
+		"a later job":    {{Queue: "q", AfterIndex: []int{1}}, {Queue: "q"}},
+		"itself":         {{Queue: "q", AfterIndex: []int{0}}},
+	} {
+		if _, err := c.EnqueueMany(ctx, n); err == nil {
+			t.Errorf("a job could be made to run after %s", what)
+		}
+	}
+	if _, err := c.Enqueue(ctx, retsu.Job{Queue: "q", After: []uint64{1 << 40}}); !errors.Is(err, retsu.ErrNotFound) {
+		t.Errorf("running after an unknown job gave %v", err)
+	}
+	if j, err := c.Enqueue(ctx, retsu.Job{Queue: "q", After: []uint64{last.ID}, WhenDead: retsu.DieToo}); err != nil {
+		t.Error(err)
+	} else if got, err := c.Job(ctx, j.ID); err != nil || got.State != pb.JobState_JOB_STATE_DEAD {
+		t.Errorf("a job after a dead one is %v, %v", got, err)
+	}
 }
 
 func TestDeleteQueue(t *testing.T) {

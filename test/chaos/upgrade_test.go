@@ -3,7 +3,6 @@ package chaos
 import (
 	"context"
 	"flag"
-	"fmt"
 	"math/rand/v2"
 	"os/exec"
 	"slices"
@@ -29,11 +28,8 @@ func TestRollingUpgrade(t *testing.T) {
 	}
 	p := startBinary(t, build(t, src), 3, "-election-timeout", "300ms")
 	upgraded := build(t, "../..")
-	version := func(x *proc, v uint32) bool {
-		return slices.Contains(x.metrics(), fmt.Sprint("retsu_cluster_version ", v))
-	}
 	p.leader()
-	w := startWorkload(t, p.addrs)
+	w := startWorkload(t, p.addrs, false)
 	for _, i := range rand.Perm(len(p.procs)) {
 		x := p.procs[i]
 		time.Sleep(time.Second)
@@ -43,17 +39,13 @@ func TestRollingUpgrade(t *testing.T) {
 		p.start(x)
 		p.leader()
 		for _, y := range p.procs {
-			if y.bin != upgraded && slices.ContainsFunc(p.procs, func(z *proc) bool { return version(z, fsm.Version) }) {
+			if y.bin != upgraded && slices.ContainsFunc(p.procs, func(z *proc) bool { return z.runsVersion(fsm.Version) }) {
 				t.Error("cluster version raised with an old node still in it")
 			}
 		}
 	}
 	for _, x := range p.procs {
-		for deadline := time.Now().Add(20 * time.Second); !version(x, fsm.Version); time.Sleep(50 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatalf("%s never reached version %d", x.id, fsm.Version)
-			}
-		}
+		waitFor(t, x.id+" to run the newest version", func() bool { return x.runsVersion(fsm.Version) })
 	}
 	time.Sleep(time.Second)
 	w.finish()
@@ -88,7 +80,7 @@ func TestVersionWaitsForEveryNode(t *testing.T) {
 	t.Parallel()
 	c := startCluster(t, 3, func(_ int, cfg *node.Config) { cfg.MaxVersion = new(uint32(0)) })
 	c.leader()
-	w := startWorkload(t, c.addrs())
+	w := startWorkload(t, c.addrs(), false)
 	cl, err := retsu.Dial(c.addrs())
 	if err != nil {
 		t.Fatal(err)

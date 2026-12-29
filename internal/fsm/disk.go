@@ -44,7 +44,7 @@ func (f *FSM) spill() {
 				break
 			}
 			switch {
-			case j.payload == nil:
+			case !j.spillable():
 				f.stale--
 			case !j.ref.IsZero(): // written for a snapshot
 				f.held -= int64(len(j.payload))

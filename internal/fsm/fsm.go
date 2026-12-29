@@ -76,6 +76,7 @@ type FSM struct {
 	loading bool
 	loaded  []*job
 	touched map[*queue]struct{}
+	died    []*job // whose dependents have yet to hear of it
 	onReady func(queue string, available int)
 }
 
@@ -91,6 +92,8 @@ type state struct {
 	schedules map[string]schedule
 	sessions  map[uint64]*session
 	nodes     map[string]*pb.Node
+
+	dependents map[uint64]*dependents // by the job waited for
 
 	jobTimers     timerHeap[*job]
 	uniqTimers    timerHeap[*unique]
@@ -110,6 +113,8 @@ func New(onReady func(queue string, available int)) *FSM {
 		schedules: map[string]schedule{},
 		sessions:  map[uint64]*session{},
 		nodes:     map[string]*pb.Node{},
+
+		dependents: map[uint64]*dependents{},
 	}}
 }
 
@@ -143,9 +148,11 @@ func (f *FSM) ApplyCommand(cmd *pb.Command) []Result {
 	// A new leader's clock may trail the old one's; time never goes back.
 	f.now = max(f.now, cmd.NowMs)
 	f.runTimers()
+	f.spreadDeaths()
 	results := make([]Result, len(cmd.Ops))
 	for i, op := range cmd.Ops {
 		results[i] = f.applyOp(op)
+		f.spreadDeaths()
 	}
 	for q := range f.touched {
 		if n := q.available(f.now); n > 0 && f.onReady != nil {
@@ -183,11 +190,7 @@ func (f *FSM) applyOp(op *pb.Op) Result {
 		f.touched[q] = struct{}{}
 		return Result{Msg: &pb.PutQueueResponse{}}
 	case *pb.Op_RequeueDead:
-		return f.eachDead(o.RequeueDead, func(j *job) {
-			f.before(j)
-			j.attempt = 0
-			f.setState(j, pb.JobState_JOB_STATE_READY, 0)
-		})
+		return f.eachDead(o.RequeueDead, f.revive)
 	case *pb.Op_PurgeDead:
 		return f.eachDead(o.PurgeDead, f.removeJob)
 	case *pb.Op_DeleteQueue:
@@ -255,7 +258,7 @@ func (f *FSM) setState(j *job, s pb.JobState, due int64) {
 			f.nextOrder++
 			j.q.ready[j.priority].pushBack(j)
 		}
-	case pb.JobState_JOB_STATE_UNSPECIFIED:
+	case pb.JobState_JOB_STATE_UNSPECIFIED, pb.JobState_JOB_STATE_WAITING:
 		f.jobTimers.remove(j)
 	default:
 		f.jobTimers.set(j, due)
@@ -264,7 +267,9 @@ func (f *FSM) setState(j *job, s pb.JobState, due int64) {
 }
 
 func (f *FSM) removeJob(j *job) {
+	f.resolve(j, false)
 	f.setState(j, pb.JobState_JOB_STATE_UNSPECIFIED, 0)
+	f.forget(j)
 	f.releaseUnique(j)
 	delete(f.jobs, j.id)
 	f.uncount(j)
@@ -288,6 +293,9 @@ func (f *FSM) kill(j *job) {
 	f.setState(j, pb.JobState_JOB_STATE_DEAD, f.now+j.q.cfg.DeadRetentionMs)
 	// A dead job must not block fresh work that uses the same key.
 	f.releaseUnique(j)
+	if f.dependents[j.id] != nil {
+		f.died = append(f.died, j)
+	}
 }
 
 // checkRoom reports whether the queues have room for all of these jobs.
@@ -324,14 +332,17 @@ func (f *FSM) enqueue(r *pb.EnqueueRequest) Result {
 	if err := f.checkRoom(r.Jobs); err != nil {
 		return Result{Err: err}
 	}
+	if err := f.checkAfter(r.Jobs); err != nil {
+		return Result{Err: err}
+	}
 	out := make([]*pb.Enqueued, len(r.Jobs))
 	for i, n := range r.Jobs {
-		out[i] = f.enqueueOne(n, "")
+		out[i] = f.enqueueOne(n, "", newLinks(n, out[:i]))
 	}
 	return Result{Msg: &pb.EnqueueResponse{Jobs: out}}
 }
 
-func (f *FSM) enqueueOne(n *pb.NewJob, schedule string) *pb.Enqueued {
+func (f *FSM) enqueueOne(n *pb.NewJob, schedule string, after *links) *pb.Enqueued {
 	q := f.queue(n.Queue)
 	if n.UniqueKey != "" {
 		if u := q.uniq[n.UniqueKey]; u != nil {
@@ -340,7 +351,7 @@ func (f *FSM) enqueueOne(n *pb.NewJob, schedule string) *pb.Enqueued {
 	}
 	j := &job{
 		timer: timer{id: f.nextID}, gen: f.gen, q: q,
-		kind: n.Kind, payload: n.Payload, schedule: schedule,
+		kind: n.Kind, payload: n.Payload, schedule: schedule, links: after,
 		priority: uint8(min(n.Priority, Priorities-1)), maxAttempts: n.MaxAttempts,
 		enqueuedAt: f.now,
 	}
@@ -356,10 +367,10 @@ func (f *FSM) enqueueOne(n *pb.NewJob, schedule string) *pb.Enqueued {
 		q.uniq[n.UniqueKey] = j.uniq
 		f.Records += j.uniq.size()
 	}
-	if due := max(n.RunAtMs, f.now+n.DelayMs); due > f.now {
-		f.setState(j, pb.JobState_JOB_STATE_SCHEDULED, due)
+	if due := max(n.RunAtMs, f.now+n.DelayMs); after != nil {
+		f.runAfter(j, due)
 	} else {
-		f.setState(j, pb.JobState_JOB_STATE_READY, 0)
+		f.start(j, due)
 	}
 	return &pb.Enqueued{Id: j.id}
 }
@@ -401,6 +412,10 @@ func (f *FSM) lease(r *pb.LeaseRequest) Result {
 			Priority: uint32(j.priority), Attempt: j.attempt, MaxAttempts: j.attemptLimit(),
 			EnqueuedAtMs: j.enqueuedAt, LeaseUntilMs: j.at,
 		})
+		if j.links != nil {
+			out[len(out)-1].After = j.links.after
+			size += 10 * len(j.links.after)
+		}
 	}
 	if q.cfg.RateJobs > 0 {
 		q.pay(f.now, len(out))
@@ -420,8 +435,7 @@ func (f *FSM) settle(r *pb.SettleRequest) *pb.SettleResponse {
 		f.before(j)
 		switch s.Action {
 		case pb.Settlement_ACTION_ACK:
-			j.q.completed++
-			f.removeJob(j)
+			f.finish(j, s.Result)
 		case pb.Settlement_ACTION_NACK:
 			f.fail(j, s.Error, s.DurationMs)
 		case pb.Settlement_ACTION_KILL:
@@ -509,7 +523,7 @@ func (f *FSM) deleteQueue(r *pb.DeleteQueueRequest) Result {
 	if q == nil {
 		return Result{Err: ErrNotFound}
 	}
-	total := q.unfinished() + q.counts[pb.JobState_JOB_STATE_DEAD]
+	total := q.unfinished() + q.counts[pb.JobState_JOB_STATE_DEAD] + q.counts[pb.JobState_JOB_STATE_DONE]
 	if total > 0 && !r.Force {
 		return Result{Err: ErrNotEmpty}
 	}
@@ -557,7 +571,8 @@ func (f *FSM) fire(r *pb.FireSchedule) {
 		return
 	}
 	s.NextMs, s.LastMs = r.NextMs, r.AtMs
-	if last := f.jobs[s.LastJobId]; s.SkipIfRunning && last != nil && last.state != pb.JobState_JOB_STATE_DEAD {
+	if last := f.jobs[s.LastJobId]; s.SkipIfRunning && last != nil &&
+		last.state != pb.JobState_JOB_STATE_DEAD && last.state != pb.JobState_JOB_STATE_DONE {
 		s.SkippedTotal++
 		return
 	}
@@ -569,7 +584,7 @@ func (f *FSM) fire(r *pb.FireSchedule) {
 		s.SkippedTotal++
 		return
 	}
-	s.LastJobId = f.enqueueOne(n, s.Name).Id
+	s.LastJobId = f.enqueueOne(n, s.Name, nil).Id
 	s.FiredTotal++
 }
 
@@ -591,7 +606,7 @@ func (f *FSM) runTimers() {
 			} else {
 				f.setState(j, pb.JobState_JOB_STATE_READY, 0)
 			}
-		case pb.JobState_JOB_STATE_DEAD:
+		case pb.JobState_JOB_STATE_DEAD, pb.JobState_JOB_STATE_DONE:
 			f.removeJob(j)
 		}
 	}

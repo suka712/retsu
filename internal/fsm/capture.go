@@ -232,8 +232,10 @@ func (c *capture) store(jobs []captured) error {
 	defer c.f.mu.Unlock()
 	for i, r := range refs {
 		x := &jobs[moved[i]]
-		// The job itself may be gone by now, or its payload moved out.
-		if x.now.state == pb.JobState_JOB_STATE_UNSPECIFIED || x.now.ref != x.was.ref || c.replaced {
+		// The job itself may be gone by now, or have a result instead of its payload,
+		// or that may have been moved out.
+		if x.now.state == pb.JobState_JOB_STATE_UNSPECIFIED || x.now.ref != x.was.ref || c.replaced ||
+			x.now.state == pb.JobState_JOB_STATE_DONE && x.was.state != pb.JobState_JOB_STATE_DONE {
 			r.Release()
 		} else {
 			if !x.now.ref.IsZero() {

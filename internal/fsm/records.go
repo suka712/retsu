@@ -113,8 +113,11 @@ func appendJob(b []byte, j *job) []byte {
 	b = appendUint(b, 7, uint64(j.attempt))
 	b = appendUint(b, 8, uint64(j.maxAttempts))
 	b = appendUint(b, 9, uint64(j.enqueuedAt))
-	if j.pos != 0 {
+	switch {
+	case j.pos != 0:
 		b = appendUint(b, 10, uint64(j.at))
+	case j.state == pb.JobState_JOB_STATE_WAITING:
+		b = appendUint(b, 10, uint64(j.links.notBefore))
 	}
 	b = appendString(b, 11, j.lastError)
 	b = appendString(b, 12, j.worker)
@@ -122,7 +125,21 @@ func appendJob(b []byte, j *job) []byte {
 	if j.uniq != nil {
 		b = appendString(b, 14, j.uniq.key)
 	}
-	return appendString(b, 15, j.schedule)
+	b = appendString(b, 15, j.schedule)
+	if l := j.links; l != nil {
+		b = appendIDs(b, 16, l.after)
+		b = appendIDs(b, 17, l.pending)
+		b = appendUint(b, 18, uint64(l.whenDead))
+	}
+	return b
+}
+
+func appendIDs(b []byte, field protowire.Number, ids []uint64) []byte {
+	var all []byte
+	for _, id := range ids {
+		all = protowire.AppendVarint(all, id)
+	}
+	return appendString(b, field, all)
 }
 
 func appendUint(b []byte, field protowire.Number, v uint64) []byte {
