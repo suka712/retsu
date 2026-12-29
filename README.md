@@ -162,7 +162,7 @@ replicas agree.
 In the first two, nodes take a snapshot every second and have room for only part of the
 payloads, so that jobs also pass through files and snapshots on their way.
 
-Last soak, three runs of four minutes under the race detector: 759 faults, 1,313,710
+Last soak, three runs of four minutes under the race detector: 788 faults, 1,218,009
 jobs accepted, none lost, none duplicated, and all replicas identical.
 
 **On separate machines.** `TestDeployed` kills and freezes the services of a real
