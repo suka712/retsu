@@ -195,7 +195,13 @@ good, end the log early at a damaged frame, or forget how the node voted. So ent
 carry checksums, and a small file apart from the log says how far that went and what
 the last vote was.
 
-Testing found three problems in dependencies, all now worked around:
+**Power loss.** Killing a process does not show what is on disk when the power goes,
+as the kernel still writes what it was given. So nodes also run on a file system made
+for this, in `test/powerfs`. When its power is cut, it keeps what was synced and a random
+part of what was not: some writes, some sectors of others, some new or renamed files.
+One, two or all nodes lose power under load.
+
+Testing found four problems in dependencies, all now worked around:
 
 - hashicorp/raft 1.8.0 can deadlock in its replication pipeline, which hung
   shutdown and could stop replication to a follower. Retsu wraps the pipeline so that
@@ -204,13 +210,13 @@ Testing found three problems in dependencies, all now worked around:
   until it is reopened. A node now exits as soon as it cannot write its log.
 - hashicorp/raft never answers a barrier if it is shut down while the state machine
   has yet to get to it, so a node stopped just as it began to lead would hang.
+- hashicorp/raft does not sync the directory of a new snapshot. Most file systems keep
+  the names of files that were synced anyway, but they need not.
 
 To check the checker, three bugs were planted: replaying retried requests,
 acknowledging before commit, and reading the local clock in the state machine. It
 caught each one. A separate randomised test compares a replica with one that is
 repeatedly rebuilt from snapshots.
-
-Not tested: power loss (SIGKILL leaves the page cache intact).
 
 ## Performance
 

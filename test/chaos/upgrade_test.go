@@ -26,7 +26,7 @@ func TestRollingUpgrade(t *testing.T) {
 	if out, err := exec.Command("sh", "-c", "git -C ../.. archive "+*oldRef+" | tar -xf - -C '"+src+"' cmd internal api go.mod go.sum client.go admin.go worker.go").CombinedOutput(); err != nil {
 		t.Skipf("no source for %s: %v\n%s", *oldRef, err, out)
 	}
-	p := startBinary(t, build(t, src), 3, "-election-timeout", "300ms")
+	p := startBinary(t, build(t, src), 3, nil, "-election-timeout", "300ms")
 	upgraded := build(t, "../..")
 	p.leader()
 	w := startWorkload(t, p.addrs, false)

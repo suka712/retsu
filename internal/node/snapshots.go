@@ -30,6 +30,19 @@ func (s *snapshots) damaged() error {
 	return nil
 }
 
+// Create also makes the names of the snapshot's files last, which Raft leaves out.
+func (s *snapshots) Create(version raft.SnapshotVersion, index, term uint64, members raft.Configuration, membersIndex uint64, trans raft.Transport) (raft.SnapshotSink, error) {
+	sink, err := s.FileSnapshotStore.Create(version, index, term, members, membersIndex, trans)
+	if err != nil {
+		return nil, err
+	}
+	if err := syncDir(filepath.Join(s.dir, "snapshots", sink.ID()+".tmp")); err != nil {
+		sink.Cancel()
+		return nil, err
+	}
+	return sink, nil
+}
+
 func (s *snapshots) footer(id string) (*pb.SnapshotFooter, error) {
 	return fsm.ReadFooter(filepath.Join(s.dir, "snapshots", id, "state.bin"))
 }

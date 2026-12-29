@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -65,21 +66,53 @@ func (e damagedError) Error() string {
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 
-func openLog(dataDir string, segmentSize int, logger hclog.Logger) (*logStore, error) {
-	dir := filepath.Join(dataDir, "wal")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
+func syncDir(dir string) error {
+	f, err := os.Open(dir)
+	if err != nil {
+		return err
 	}
-	w, err := wal.Open(dir, wal.WithLogger(logger), wal.WithSegmentSize(segmentSize))
+	return errors.Join(f.Sync(), f.Close())
+}
+
+// prepare creates what goes into the data directory and returns the witness. It makes
+// sure that all of it stays there. Were a node to lose its log in a power failure, it
+// would take itself for new and could vote a second time.
+func prepare(dataDir string) (*os.File, error) {
+	_, err := os.Stat(dataDir)
+	created := errors.Is(err, fs.ErrNotExist)
+	for _, name := range []string{"wal", "snapshots", "payloads"} {
+		if err := os.MkdirAll(filepath.Join(dataDir, name), 0o700); err != nil {
+			return nil, err
+		}
+	}
+	f, err := os.OpenFile(filepath.Join(dataDir, "witness"), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	s := &logStore{WAL: w}
-	if s.file, err = os.OpenFile(filepath.Join(dataDir, "witness"), os.O_RDWR|os.O_CREATE, 0o600); err != nil {
-		w.Close()
+	err = syncDir(dataDir)
+	if err == nil && created {
+		err = syncDir(filepath.Dir(filepath.Clean(dataDir)))
+	}
+	if err != nil {
+		f.Close()
 		return nil, err
 	}
-	s.witness.read(s.file)
+	return f, nil
+}
+
+func openLog(dataDir string, segmentSize int, logger hclog.Logger) (*logStore, error) {
+	file, err := prepare(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(dataDir, "wal")
+	w, err := wal.Open(dir, wal.WithLogger(logger), wal.WithSegmentSize(segmentSize))
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	s := &logStore{WAL: w, file: file}
+	s.witness.read(file)
 	return s, nil
 }
 

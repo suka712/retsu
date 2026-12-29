@@ -39,7 +39,7 @@ type processes struct {
 }
 
 func startProcesses(t *testing.T, size int, flags ...string) *processes {
-	return startBinary(t, build(t, "../.."), size, flags...)
+	return startBinary(t, build(t, "../.."), size, nil, flags...)
 }
 
 // build compiles the server from the repository at dir.
@@ -54,7 +54,9 @@ func build(t *testing.T, dir string) string {
 	return bin
 }
 
-func startBinary(t *testing.T, bin string, size int, flags ...string) *processes {
+// startBinary starts nodes n1, n2 and so on. If prepare is given, it is called with the
+// data directory of each before that.
+func startBinary(t *testing.T, bin string, size int, prepare func(id, dir string), flags ...string) *processes {
 	dir := t.TempDir()
 	p := &processes{t: t}
 	var err error
@@ -82,6 +84,9 @@ func startBinary(t *testing.T, bin string, size int, flags ...string) *processes
 	var peers []string
 	for i := range size {
 		id, raft, api, web := fmt.Sprint("n", i+1), port(), port(), port()
+		if prepare != nil {
+			prepare(id, filepath.Join(dir, id))
+		}
 		peers = append(peers, "-peer", id+"="+raft+"/"+api)
 		p.addrs = append(p.addrs, api)
 		p.procs = append(p.procs, &proc{id: id, http: web, bin: bin, args: append([]string{
