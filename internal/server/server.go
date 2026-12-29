@@ -213,18 +213,9 @@ func (s *server) Settle(ctx context.Context, r *pb.SettleRequest) (*pb.SettleRes
 	return propose[*pb.SettleResponse](ctx, s, &pb.Op{Op: &pb.Op_Settle{Settle: r}})
 }
 
-// leaderOnly guards reads that would be confusing if stale. A leader cut off
-// from its peers can still answer for up to half an election timeout.
-func (s *server) leaderOnly() error {
-	if s.n.IsLeader() {
-		return nil
-	}
-	return toStatus(s.n.NotLeader())
-}
-
-func (s *server) GetJob(_ context.Context, r *pb.GetJobRequest) (*pb.Job, error) {
-	if err := s.leaderOnly(); err != nil {
-		return nil, err
+func (s *server) GetJob(ctx context.Context, r *pb.GetJobRequest) (*pb.Job, error) {
+	if err := s.n.ReadBarrier(ctx); err != nil {
+		return nil, toStatus(err)
 	}
 	if j := s.n.FSM().Job(r.Id); j != nil {
 		return j, nil
@@ -232,9 +223,9 @@ func (s *server) GetJob(_ context.Context, r *pb.GetJobRequest) (*pb.Job, error)
 	return nil, toStatus(fsm.ErrNotFound)
 }
 
-func (s *server) ListJobs(_ context.Context, r *pb.ListJobsRequest) (*pb.ListJobsResponse, error) {
-	if err := s.leaderOnly(); err != nil {
-		return nil, err
+func (s *server) ListJobs(ctx context.Context, r *pb.ListJobsRequest) (*pb.ListJobsResponse, error) {
+	if err := s.n.ReadBarrier(ctx); err != nil {
+		return nil, toStatus(err)
 	}
 	if r.Limit == 0 {
 		r.Limit = 100
@@ -267,9 +258,9 @@ func (s *server) PutQueue(ctx context.Context, r *pb.PutQueueRequest) (*pb.PutQu
 	return propose[*pb.PutQueueResponse](ctx, s, &pb.Op{Op: &pb.Op_PutQueue{PutQueue: r}})
 }
 
-func (s *server) ListQueues(context.Context, *pb.ListQueuesRequest) (*pb.ListQueuesResponse, error) {
-	if err := s.leaderOnly(); err != nil {
-		return nil, err
+func (s *server) ListQueues(ctx context.Context, _ *pb.ListQueuesRequest) (*pb.ListQueuesResponse, error) {
+	if err := s.n.ReadBarrier(ctx); err != nil {
+		return nil, toStatus(err)
 	}
 	return &pb.ListQueuesResponse{Queues: s.n.FSM().Queues()}, nil
 }
@@ -306,9 +297,9 @@ func (s *server) DeleteSchedule(ctx context.Context, r *pb.DeleteScheduleRequest
 	return propose[*pb.DeleteScheduleResponse](ctx, s, &pb.Op{Op: &pb.Op_DeleteSchedule{DeleteSchedule: r}})
 }
 
-func (s *server) ListSchedules(context.Context, *pb.ListSchedulesRequest) (*pb.ListSchedulesResponse, error) {
-	if err := s.leaderOnly(); err != nil {
-		return nil, err
+func (s *server) ListSchedules(ctx context.Context, _ *pb.ListSchedulesRequest) (*pb.ListSchedulesResponse, error) {
+	if err := s.n.ReadBarrier(ctx); err != nil {
+		return nil, toStatus(err)
 	}
 	return &pb.ListSchedulesResponse{Schedules: s.n.FSM().Schedules()}, nil
 }

@@ -17,10 +17,12 @@ const timerResolution = 10 * time.Millisecond
 // lead does the leader's background work until ctx ends.
 func (n *Node) lead(ctx context.Context) {
 	// Catch up with everything earlier leaders committed before acting on it.
+	term := n.raft.CurrentTerm()
 	if err := n.raft.Barrier(30 * time.Second).Error(); err != nil {
 		n.log.Debug("barrier", "err", err)
 		return
 	}
+	n.caughtUp.Store(term)
 	n.registerNodes(ctx)
 	defer n.startUpkeep(ctx)()
 	t := time.NewTicker(timerResolution)

@@ -89,6 +89,10 @@ type Node struct {
 	clock   *clock
 	greeter *grpc.Server
 
+	// caughtUp is the last term in which this node, as leader, had applied
+	// everything that earlier leaders committed.
+	caughtUp atomic.Uint64
+
 	// membership is held while the leader admits a node or raises the cluster
 	// version, since each decision rests on the other.
 	membership sync.Mutex

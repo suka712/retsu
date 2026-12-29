@@ -99,6 +99,10 @@ the replicated state remembers replies until the client confirms them. A retry
 after a timeout or failover gets the original answer. This covers one client
 process; to deduplicate across restarts, set `UniqueKey`.
 
+**Reads are never stale.** Before it answers, the leader waits until it knows
+everything its predecessors committed and confirms with a majority that it still
+leads. That costs a round trip and no disk write.
+
 **Cron fires compare and set.** A fire names the exact time it is for and does
 nothing if that time was already handled, so a deposed leader cannot fire twice.
 Fires missed during an outage are made up by one, not a burst.
