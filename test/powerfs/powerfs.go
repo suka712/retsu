@@ -19,6 +19,7 @@ import (
 	"slices"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
@@ -73,7 +74,15 @@ func (d *Disk) mount() error {
 	return err
 }
 
-func (d *Disk) Unmount() error { return d.server.Unmount() }
+// Unmount retries for a while, as a process that is gone may take a moment to let go
+// of its files, and others such as a file indexer may be having a look.
+func (d *Disk) Unmount() error {
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if err := d.server.Unmount(); err == nil || time.Now().After(deadline) {
+			return err
+		}
+	}
+}
 
 // Cut turns the power off. From then on nothing can be written or synced. Reading goes
 // on, as the program would be gone by now, and one that maps files into memory would
