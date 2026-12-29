@@ -23,4 +23,6 @@ message HelloResponse {
   int64 max_bytes = 4;
   // How much of the log it has applied.
   uint64 applied_index = 5;
+  // It has so little disk left that no more jobs should be added.
+  bool disk_low = 6;
 }

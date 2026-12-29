@@ -68,7 +68,9 @@ type HelloResponse struct {
 	// How much memory it allows jobs to take up; 0 is unlimited.
 	MaxBytes int64 `protobuf:"varint,4,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
 	// How much of the log it has applied.
-	AppliedIndex  uint64 `protobuf:"varint,5,opt,name=applied_index,json=appliedIndex,proto3" json:"applied_index,omitempty"`
+	AppliedIndex uint64 `protobuf:"varint,5,opt,name=applied_index,json=appliedIndex,proto3" json:"applied_index,omitempty"`
+	// It has so little disk left that no more jobs should be added.
+	DiskLow       bool `protobuf:"varint,6,opt,name=disk_low,json=diskLow,proto3" json:"disk_low,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -138,18 +140,26 @@ func (x *HelloResponse) GetAppliedIndex() uint64 {
 	return 0
 }
 
+func (x *HelloResponse) GetDiskLow() bool {
+	if x != nil {
+		return x.DiskLow
+	}
+	return false
+}
+
 var File_retsu_v1_peer_proto protoreflect.FileDescriptor
 
 const file_retsu_v1_peer_proto_rawDesc = "" +
 	"\n" +
 	"\x13retsu/v1/peer.proto\x12\bretsu.v1\"\x0e\n" +
-	"\fHelloRequest\"\x96\x01\n" +
+	"\fHelloRequest\"\xb1\x01\n" +
 	"\rHelloResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\rR\aversion\x12\x19\n" +
 	"\bclock_ns\x18\x03 \x01(\x03R\aclockNs\x12\x1b\n" +
 	"\tmax_bytes\x18\x04 \x01(\x03R\bmaxBytes\x12#\n" +
-	"\rapplied_index\x18\x05 \x01(\x04R\fappliedIndex2@\n" +
+	"\rapplied_index\x18\x05 \x01(\x04R\fappliedIndex\x12\x19\n" +
+	"\bdisk_low\x18\x06 \x01(\bR\adiskLow2@\n" +
 	"\x04Peer\x128\n" +
 	"\x05Hello\x12\x16.retsu.v1.HelloRequest\x1a\x17.retsu.v1.HelloResponseB.Z,github.com/suka712/retsu/api/retsuv1;retsuv1b\x06proto3"
 

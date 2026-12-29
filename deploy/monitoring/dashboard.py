@@ -56,8 +56,11 @@ panel("timeseries", "Memory", [
     ("max(retsu_jobs_bytes)", "jobs"), ("min(retsu_jobs_limit_bytes)", "limit on jobs")], 16, 8, unit="bytes",
       desc="Every node holds every job, less the payloads that are on disk. Enqueues are refused once jobs reach the limit. macOS nodes may not report theirs.")
 y = 28
+panel("timeseries", "Disk left", [
+    ("retsu_disk_free_bytes - retsu_disk_reserve_bytes", "{{node}}")], 0, 12, unit="bytes",
+      desc="Until a node is down to its reserve. Then the cluster takes no more jobs.")
 panel("timeseries", "Payloads", [
-    ("max(retsu_payloads_bytes)", "of all jobs"), ("retsu_payload_files_bytes", "{{node}} files")], 0, 12, unit="bytes")
+    ("max(retsu_payloads_bytes)", "of all jobs"), ("retsu_payload_files_bytes", "{{node}} files")], 12, 12, unit="bytes")
 
 print(json.dumps({"uid": "retsu", "title": "Retsu", "schemaVersion": 41, "version": 1, "refresh": "30s",
                   "time": {"from": "now-24h", "to": "now"}, "timezone": "browser", "panels": panels}, indent=1))

@@ -25,6 +25,8 @@ var (
 	descBytes   = prometheus.NewDesc("retsu_jobs_bytes", "Memory that jobs take up, roughly.", nil, nil)
 	descStored  = prometheus.NewDesc("retsu_payloads_bytes", "Payloads of all jobs, whether in memory or on disk.", nil, nil)
 	descDisk    = prometheus.NewDesc("retsu_payload_files_bytes", "Disk that payload files take up.", nil, nil)
+	descFree    = prometheus.NewDesc("retsu_disk_free_bytes", "Disk left where the data directory is.", nil, nil)
+	descReserve = prometheus.NewDesc("retsu_disk_reserve_bytes", "Free disk below which the cluster takes no more jobs.", nil, nil)
 	descLimit   = prometheus.NewDesc("retsu_jobs_limit_bytes", "Memory that jobs may take up before enqueues are refused.", nil, nil)
 	descPace    = prometheus.NewDesc("retsu_batches_in_flight_limit", "Batches that the leader would now send without waiting for the first to commit.", nil, nil)
 	descClock   = prometheus.NewDesc("retsu_clock_offset_seconds", "How far this machine's clock is ahead of the time a majority of nodes agree on.", nil, nil)
@@ -98,7 +100,7 @@ func (m *metrics) Collect(ch chan<- prometheus.Metric) {
 	if r == nil { // registered before Raft starts
 		return
 	}
-	limit := m.node.maxBytes()
+	limit, _ := m.node.limits()
 	size := m.node.fsm.Size()
 	gauge(descBytes, float64(m.node.memory(size, limit)))
 	gauge(descStored, float64(size.Payloads))
@@ -111,6 +113,10 @@ func (m *metrics) Collect(ch chan<- prometheus.Metric) {
 	}
 	gauge(descLeader, leader)
 	gauge(descPace, float64(m.node.pace.inFlight()))
+	if free, reserve := m.node.space.get(); reserve > 0 {
+		gauge(descFree, float64(free))
+		gauge(descReserve, float64(reserve))
+	}
 	if limit > 0 {
 		gauge(descLimit, float64(limit))
 	}

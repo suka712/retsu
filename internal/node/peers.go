@@ -221,7 +221,7 @@ func (s peerServer) Hello(context.Context, *pb.HelloRequest) (*pb.HelloResponse,
 func (n *Node) hello() *pb.HelloResponse {
 	return &pb.HelloResponse{
 		Id: n.cfg.ID, Version: n.fsm.MaxVersion, ClockNs: n.cfg.Now().UnixNano(),
-		MaxBytes: n.cfg.MaxBytes, AppliedIndex: n.raft.AppliedIndex(),
+		MaxBytes: n.cfg.MaxBytes, AppliedIndex: n.raft.AppliedIndex(), DiskLow: n.space.low(),
 	}
 }
 

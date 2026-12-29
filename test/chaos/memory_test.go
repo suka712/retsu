@@ -3,6 +3,7 @@ package chaos
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -75,4 +76,48 @@ func TestSmallestNodeSetsTheLimit(t *testing.T) {
 		t.Errorf("room for %d jobs after %d finished", n, len(js))
 	}
 	c.checkConverged()
+}
+
+// TestLowDiskStopsEnqueues has a follower run out of disk. The cluster must take no
+// more jobs, hand out those it has, and carry on once there is space again.
+func TestLowDiskStopsEnqueues(t *testing.T) {
+	t.Parallel()
+	var free atomic.Int64
+	free.Store(500 << 30)
+	c := startCluster(t, 3, func(_ int, cfg *node.Config) {
+		cfg.DiskSpace = func() (int64, int64) { return 500 << 30, 1000 << 30 }
+	})
+	leader := c.leader()
+	small := c.members[0]
+	if small == leader {
+		small = c.members[1]
+	}
+	c.kill(small)
+	small.cfg.DiskSpace = func() (int64, int64) { return free.Load(), 1000 << 30 }
+	c.restart(small)
+	cl, err := retsu.Dial(c.addrs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	enqueue := func() error {
+		_, err := cl.Enqueue(ctx, retsu.Job{Queue: "q"})
+		return err
+	}
+	if err := enqueue(); err != nil {
+		t.Fatal(err)
+	}
+	free.Store(900 << 20)
+	waitFor(t, "enqueues to be refused", func() bool { return errors.Is(enqueue(), retsu.ErrQueueFull) })
+	js, err := cl.Lease(ctx, "q", "w", 1, time.Minute, 0)
+	if err != nil || len(js) != 1 {
+		t.Fatalf("leased %d jobs, %v", len(js), err)
+	}
+	if ok, err := cl.Settle(ctx, []*pb.Settlement{{Id: js[0].Id, Token: js[0].Token, Action: pb.Settlement_ACTION_ACK}}); err != nil || !ok[0] {
+		t.Fatalf("could not finish a job: %v", err)
+	}
+	free.Store(2 << 30)
+	waitFor(t, "enqueues to be accepted", func() bool { return enqueue() == nil })
 }

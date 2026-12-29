@@ -79,6 +79,8 @@ type Config struct {
 	MaxVersion *uint32
 	// Now replaces the machine's clock, for testing wrong ones.
 	Now func() time.Time
+	// DiskSpace replaces how much disk the machine has, for testing full ones.
+	DiskSpace func() (free, total int64)
 	// Stream replaces the TCP transport, for fault injection.
 	Stream raft.StreamLayer
 }
@@ -99,6 +101,7 @@ type Node struct {
 	metrics *metrics
 	peers   *peers
 	clock   *clock
+	space   *space
 	greeter *grpc.Server
 
 	// caughtUp is the last term in which this node, as leader, had applied
@@ -156,6 +159,7 @@ func Open(cfg Config) (n *Node, err error) {
 	if cfg.MaxVersion != nil {
 		n.fsm.MaxVersion = *cfg.MaxVersion
 	}
+	n.space = newSpace(&cfg)
 	n.metrics = newMetrics(n)
 
 	var undo []func()

@@ -276,21 +276,23 @@ n2=10.0.0.2 n3=10.0.0.3` makes the CA and certificates. Without these flags anyo
 who can reach the Raft port can rewrite the queue. Switching an existing cluster
 over means stopping every node first, since the two modes cannot talk.
 
-**Memory.** `-max-memory` is how much jobs may take up on a node, by default a
+**Memory and disk.** `-max-memory` is how much jobs may take up on a node, by default a
 quarter of what the machine or its container has. A job counts for about 260 bytes,
 however long its payload. As every node holds every job, the cluster goes by the
 smallest member. Past the limit enqueues fail with `retsu.ErrQueueFull` and schedules
 wait, while jobs already accepted go on being handled. The rest is headroom: at a limit
 of 256 MB, a node holding 771,000 jobs of 1 KB measured 548 MB.
 
-`-snapshot-every` sets how much log to write between snapshots, which is about how much
-a restart has to replay.
+The same happens while any node has less than 1 GiB of disk left, or less than a
+twentieth if its disk is small. `-snapshot-every` sets how much log to write between
+snapshots, which is about how much a restart has to replay.
 
 **Monitoring.** `-http` serves `/metrics`, `/healthz` and `/readyz`. Worth
 alerting on: `retsu_queue_jobs{state="dead"}`, growth in
 `retsu_queue_jobs{state="ready"}`, `sum(retsu_raft_leader) != 1`, and
 `abs(retsu_clock_offset_seconds) > 1`, a machine whose clock is wrong, and how close
-`retsu_jobs_bytes` is to `retsu_jobs_limit_bytes`. Queue totals are replicated, so read them from one node
+`retsu_jobs_bytes` is to `retsu_jobs_limit_bytes` and `retsu_disk_free_bytes` to
+`retsu_disk_reserve_bytes`. Queue totals are replicated, so read them from one node
 rather than summing across nodes.
 
 ## Limits

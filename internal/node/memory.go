@@ -17,16 +17,24 @@ func (e *FullError) Error() string { return "the cluster is full: " + e.Reason }
 // heap double, and for copying the state into a snapshot.
 func DefaultMaxBytes() int64 { return machineMemory() / 4 }
 
-// maxBytes is the limit of whichever member has the lowest, as every node holds
-// every job. 0 means there is none.
-func (n *Node) maxBytes() int64 {
-	limit := n.cfg.MaxBytes
+// limits returns the lowest limit of any member, as every node holds every job, and
+// a member that is running out of disk, if there is one. Every node also has much the
+// same on disk, so by then the others may not be far behind.
+func (n *Node) limits() (maxBytes int64, lowDisk string) {
+	maxBytes = n.cfg.MaxBytes // 0 is unlimited
+	if n.space.low() {
+		lowDisk = n.cfg.ID
+	}
 	for _, s := range n.members() {
-		if b := n.peers.last(s.ID).GetMaxBytes(); b > 0 && (limit == 0 || b < limit) {
-			limit = b
+		a := n.peers.last(s.ID)
+		if b := a.GetMaxBytes(); b > 0 && (maxBytes == 0 || b < maxBytes) {
+			maxBytes = b
+		}
+		if a.fresh() && a.DiskLow {
+			lowDisk = string(s.ID)
 		}
 	}
-	return limit
+	return maxBytes, lowDisk
 }
 
 // payloadMemory is how much of the payloads a node with this limit holds in memory
@@ -50,7 +58,10 @@ func (n *Node) memory(s fsm.Size, limit int64) int64 {
 
 // checkRoom reports whether these jobs would fit on every node.
 func (n *Node) checkRoom(more fsm.Size) error {
-	limit := n.maxBytes()
+	limit, low := n.limits()
+	if low != "" {
+		return &FullError{low + " is running out of disk"}
+	}
 	if limit == 0 {
 		return nil
 	}
