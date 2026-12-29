@@ -190,6 +190,7 @@ func TestProcessFaults(t *testing.T) {
 		waitFor(t, x.id+" to run the newest version", func() bool { return x.runsVersion(fsm.Version) })
 	}
 	w := startWorkload(t, p.addrs, true)
+	h := startHistory(t, p.addrs)
 	hold := func(r *rand.Rand) { time.Sleep(300*time.Millisecond + time.Duration(r.IntN(1500))*time.Millisecond) }
 
 	nemesis(t, *chaosTime, map[string]func(*rand.Rand){
@@ -230,6 +231,7 @@ func TestProcessFaults(t *testing.T) {
 			l.cmd.Process.Signal(syscall.SIGCONT)
 		},
 	})
+	h.finish()
 	w.finish()
 
 	p.checkTotals()

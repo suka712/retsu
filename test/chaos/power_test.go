@@ -33,6 +33,7 @@ func TestPowerLoss(t *testing.T) {
 		waitFor(t, x.id+" to run the newest version", func() bool { return x.runsVersion(fsm.Version) })
 	}
 	w := startWorkload(t, p.addrs, true)
+	h := startHistory(t, p.addrs)
 
 	lose := func(r *rand.Rand, xs ...*proc) {
 		for _, x := range xs {
@@ -57,6 +58,7 @@ func TestPowerLoss(t *testing.T) {
 		},
 		"everyone loses power": func(r *rand.Rand) { lose(r, p.procs...) },
 	})
+	h.finish()
 	w.finish()
 	p.checkTotals()
 }

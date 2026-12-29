@@ -209,6 +209,7 @@ func TestPartitions(t *testing.T) {
 	c.leader()
 	c.waitForVersion(fsm.Version)
 	w := startWorkload(t, c.addrs(), true)
+	h := startHistory(t, c.addrs())
 	hold := func(r *rand.Rand) { time.Sleep(500*time.Millisecond + time.Duration(r.IntN(1500))*time.Millisecond) }
 
 	nemesis(t, *chaosTime, map[string]func(*rand.Rand){
@@ -273,6 +274,7 @@ func TestPartitions(t *testing.T) {
 			c.restart(l)
 		},
 	})
+	h.finish()
 	w.finish()
 	c.checkConverged()
 }

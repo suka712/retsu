@@ -188,6 +188,13 @@ cluster over SSH. Its last run, 90 seconds against three machines on two network
 made 17 faults: 30,610 jobs accepted, none lost, none duplicated, and all replicas
 reporting the same totals.
 
+**Histories.** During the same faults a few more clients record every call and what they
+were told, and ask every node whether it leads or not. Then
+[porcupine](https://github.com/anishathalye/porcupine) looks for an order of the calls
+that explains all of it, on a queue where one thing happens at a time. That checks what
+counting jobs cannot: that jobs come in order, that no read is stale, and that a lease,
+a settlement or a retry has just the effect that the client was told.
+
 **Damaged files.** A changed byte in the log, its metadata, a snapshot or a payload
 keeps a node from starting, or stops it when it gets there, with a message that says
 which file and what to do. raft-wal alone would hand on a damaged entry as if it were
@@ -219,7 +226,9 @@ Testing found five problems in dependencies, all now worked around:
 
 To check the checker, three bugs were planted: replaying retried requests,
 acknowledging before commit, and reading the local clock in the state machine. It
-caught each one. A separate randomised test compares a replica with one that is
+caught each one. The same was done to the histories, with reads that skip one of their
+checks, leases that ignore the token and jobs handed out in the wrong order, and to the
+power failures, by leaving out each sync in turn. A separate randomised test compares a replica with one that is
 repeatedly rebuilt from snapshots.
 
 ## Performance
