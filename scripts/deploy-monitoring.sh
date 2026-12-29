@@ -18,11 +18,15 @@ trap 'rm -rf "$work"' EXIT
 	echo "global: {scrape_interval: 15s}"
 	echo "scrape_configs:"
 	echo "  - job_name: retsu"
+	if [ -s deploy/secrets/metrics-token ]; then
+		echo "    authorization: {credentials_file: metrics-token}"
+	fi
 	echo "    static_configs:"
 	printf '%s\n' "$nodes" | while read -r id _ addr; do
 		echo "      - {targets: ['$addr:$HTTP_PORT'], labels: {node: $id}}"
 	done
 } >"$work/prometheus.yml"
+if [ -s deploy/secrets/metrics-token ]; then cp deploy/secrets/metrics-token "$work"; fi
 cat >"$work/grafana.ini" <<INI
 [paths]
 data = ../grafana-data

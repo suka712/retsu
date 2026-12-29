@@ -51,8 +51,10 @@ panel("timeseries", "Commit time", [
       desc="Time to replicate and apply one log entry.")
 panel("timeseries", "Entries behind the leader", [
     ("scalar(max(retsu_raft_commit_index)) - retsu_raft_applied_index", "{{node}}")], 8, 8)
-panel("timeseries", "Memory", [('process_resident_memory_bytes{job="retsu"}', "{{node}}")], 16, 8, unit="bytes",
-      desc="Every node holds every job in memory. macOS nodes may not report this.")
+panel("timeseries", "Memory", [
+    ('process_resident_memory_bytes{job="retsu"}', "{{node}}"),
+    ("max(retsu_jobs_bytes)", "jobs"), ("min(retsu_jobs_limit_bytes)", "limit on jobs")], 16, 8, unit="bytes",
+      desc="Every node holds every job in memory. Enqueues are refused once jobs reach the limit. macOS nodes may not report theirs.")
 
 print(json.dumps({"uid": "retsu", "title": "Retsu", "schemaVersion": 41, "version": 1, "refresh": "30s",
                   "time": {"from": "now-24h", "to": "now"}, "timezone": "browser", "panels": panels}, indent=1))

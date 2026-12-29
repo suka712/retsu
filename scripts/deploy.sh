@@ -1,7 +1,8 @@
 #!/bin/sh
 # Installs or upgrades the cluster described in deploy/cluster.env, one node at a
 # time, as user services: systemd on Linux, launchd on macOS. Certificates and
-# the token are made on the first run and kept in deploy/secrets.
+# tokens are made on the first run and kept in deploy/secrets: "token" may do
+# anything, "worker-token" only enqueue and run jobs, "metrics-token" read /metrics.
 set -eu
 cd "$(dirname "$0")/.."
 umask 077
@@ -17,7 +18,9 @@ on() { # on HOST COMMAND, run with sh there
 }
 
 go build -o bin/retsu ./cmd/retsu
-[ -s "$secrets/token" ] || openssl rand -hex 32 >"$secrets/token"
+for t in token worker-token metrics-token; do
+	[ -s "$secrets/$t" ] || openssl rand -hex 32 >"$secrets/$t"
+done
 peers=$(nodes | while read -r id _ ip; do printf ' -peer %s=%s:%s/%s:%s' "$id" "$ip" "$RAFT_PORT" "$ip" "$API_PORT"; done)
 nodes | while read -r id _ ip; do
 	[ -e "$secrets/$id.crt" ] || bin/retsu certs -dir "$secrets" "$id=$ip"
@@ -38,7 +41,7 @@ while read -r id host ip <&3; do
 	pkg=$work/$id
 	mkdir "$pkg"
 	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "$pkg/retsu" ./cmd/retsu
-	cp "$secrets/ca.crt" "$secrets/token" "$pkg"
+	cp "$secrets/ca.crt" "$secrets/token" "$secrets/worker-token" "$secrets/metrics-token" "$pkg"
 	cp "$secrets/$id.crt" "$pkg/node.crt"
 	cp "$secrets/$id.key" "$pkg/node.key"
 	cp deploy/retsu.service deploy/com.github.suka712.retsu.plist "$pkg"
@@ -46,7 +49,8 @@ while read -r id host ip <&3; do
 #!/bin/sh
 # Written by scripts/deploy.sh.
 cd "\$(dirname "\$0")"
-RETSU_TOKEN=\$(cat token) exec ./retsu server -id $id -data data \\
+RETSU_TOKEN=\$(cat token) RETSU_WORKER_TOKEN=\$(cat worker-token) RETSU_METRICS_TOKEN=\$(cat metrics-token) \\
+	exec ./retsu server -id $id -data data \\
 	-raft $ip:$RAFT_PORT -api $ip:$API_PORT -http $ip:$HTTP_PORT \\
 	-tls-cert node.crt -tls-key node.key \\
 	-raft-ca ca.crt -raft-cert node.crt -raft-key node.key \\
