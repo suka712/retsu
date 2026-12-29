@@ -180,8 +180,9 @@ In the first two, nodes take a snapshot every second and have room for only part
 payloads, so that jobs also pass through files and snapshots on their way. One enqueue
 in ten is a workflow, whose jobs must run in their order.
 
-Last soak, three runs of four minutes under the race detector: 788 faults, 1,218,009
-jobs accepted, none lost, none duplicated, and all replicas identical.
+Last soak, four minutes under the race detector with networks, processes and power
+failing in a cluster each: 435 faults, 440,933 jobs accepted, none lost, none
+duplicated, the replicas in agreement, and an order for all 125,190 calls on record.
 
 **On separate machines.** `TestDeployed` kills and freezes the services of a real
 cluster over SSH. Its last run, 90 seconds against three machines on two networks,
