@@ -44,6 +44,7 @@ type queue struct {
 	ready  [Priorities]deque
 	uniq   map[string]*unique
 	counts [5]uint64 // by JobState
+	index  index
 
 	enqueued, completed, retried, died, expired uint64
 }

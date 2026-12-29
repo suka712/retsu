@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"slices"
 	"testing"
 	"unicode/utf8"
 
@@ -343,6 +344,44 @@ func TestTruncateKeepsValidUTF8(t *testing.T) {
 	}
 }
 
+func TestListJobs(t *testing.T) {
+	h := newH(t)
+	for range 300 {
+		h.enqueue(&pb.NewJob{Queue: "q"}, &pb.NewJob{Queue: "other"})
+	}
+	for _, j := range h.lease(200) { // empties whole blocks, and leaves gaps
+		if j.Id%50 != 1 {
+			h.settle(j, pb.Settlement_ACTION_ACK, 0)
+		} else if j.Id%100 == 1 {
+			h.settle(j, pb.Settlement_ACTION_KILL, 0)
+		}
+	}
+	list := func(s pb.JobState, after uint64, limit uint32) (ids []uint64) {
+		for _, j := range h.f.ListJobs(&pb.ListJobsRequest{Queue: "q", State: s, AfterId: after, Limit: limit}) {
+			ids = append(ids, j.Id)
+		}
+		return ids
+	}
+	for _, c := range []struct {
+		state pb.JobState
+		after uint64
+		limit uint32
+		want  []uint64
+	}{
+		{pb.JobState_JOB_STATE_DEAD, 0, 10, []uint64{1, 101, 201, 301}},
+		{pb.JobState_JOB_STATE_DEAD, 101, 1, []uint64{201}},
+		{pb.JobState_JOB_STATE_LEASED, 0, 10, []uint64{51, 151, 251, 351}},
+		{pb.JobState_JOB_STATE_READY, 0, 3, []uint64{401, 403, 405}},
+		{pb.JobState_JOB_STATE_UNSPECIFIED, 251, 5, []uint64{301, 351, 401, 403, 405}},
+		{pb.JobState_JOB_STATE_UNSPECIFIED, 595, 5, []uint64{597, 599}},
+		{pb.JobState_JOB_STATE_UNSPECIFIED, 1<<64 - 1, 5, nil},
+	} {
+		if got := list(c.state, c.after, c.limit); !slices.Equal(got, c.want) {
+			t.Errorf("%v after %d: %v, want %v", c.state, c.after, got, c.want)
+		}
+	}
+}
+
 func TestTruncatedSnapshotIsRejected(t *testing.T) {
 	h := newH(t)
 	for range 100 {
@@ -493,6 +532,24 @@ func check(t *testing.T, f *FSM) {
 	for q, c := range counts {
 		if *c != q.counts {
 			t.Fatalf("queue %s counts %v, want %v", q.name, q.counts, *c)
+		}
+		for s, n := range c {
+			last := uint64(0)
+			q.index.each(pb.JobState(s), 0, func(id uint64) bool {
+				j := f.jobs[id]
+				if j == nil || j.q != q || id <= last || (s != 0 && int(j.state) != s) {
+					t.Fatalf("queue %s lists job %d after %d as %v: %+v", q.name, id, last, pb.JobState(s), j)
+				}
+				last = id
+				n--
+				return true
+			})
+			if s == 0 {
+				n += c[1] + c[2] + c[3] + c[4]
+			}
+			if n != 0 {
+				t.Fatalf("queue %s is off by %d jobs that are %v", q.name, int64(n), pb.JobState(s))
+			}
 		}
 	}
 	if timers != len(f.jobTimers.items) {

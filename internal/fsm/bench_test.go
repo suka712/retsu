@@ -73,3 +73,33 @@ func BenchmarkCycle(b *testing.B) {
 			Settlements: []*pb.Settlement{{Id: j.Id, Token: j.Token, Action: pb.Settlement_ACTION_ACK}}}}}}})
 	}
 }
+
+// BenchmarkAdmin times the calls people make by hand, which must not hold up a
+// busy cluster, with a million ready jobs in the queue and none dead.
+func BenchmarkAdmin(b *testing.B) {
+	f := New(nil)
+	for range 1000 {
+		r := &pb.EnqueueRequest{}
+		for range 1000 {
+			r.Jobs = append(r.Jobs, &pb.NewJob{Queue: "q", Kind: "k"})
+		}
+		f.ApplyCommand(&pb.Command{NowMs: 1, Ops: []*pb.Op{{Op: &pb.Op_Enqueue{Enqueue: r}}}})
+	}
+	b.Run("requeue dead", func(b *testing.B) {
+		op := &pb.Op{Op: &pb.Op_RequeueDead{RequeueDead: &pb.DeadRequest{Queue: "q"}}}
+		for b.Loop() {
+			f.ApplyCommand(&pb.Command{NowMs: 1, Ops: []*pb.Op{op}})
+		}
+	})
+	for name, r := range map[string]*pb.ListJobsRequest{
+		"list first":  {Queue: "q", Limit: 10},
+		"list middle": {Queue: "q", Limit: 10, AfterId: 500_000},
+		"list dead":   {Queue: "q", Limit: 10, State: pb.JobState_JOB_STATE_DEAD},
+	} {
+		b.Run(name, func(b *testing.B) {
+			for b.Loop() {
+				f.ListJobs(r)
+			}
+		})
+	}
+}

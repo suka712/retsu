@@ -123,7 +123,7 @@ func (s *snapshot) write(w io.Writer) error {
 func (f *FSM) Restore(rc io.ReadCloser) error {
 	defer rc.Close()
 	fresh := New(nil)
-	fresh.MaxVersion = f.MaxVersion
+	fresh.MaxVersion, fresh.loading = f.MaxVersion, true
 	r := bufio.NewReaderSize(rc, 1<<20)
 	opts := protodelim.UnmarshalOptions{MaxSize: -1}
 	for n := uint64(0); ; n++ {
@@ -151,6 +151,10 @@ func (f *FSM) Restore(rc io.ReadCloser) error {
 				fresh.uniqTimers.set(u, u.until)
 			}
 		}
+	}
+	sortJobs(fresh.loaded)
+	for _, j := range fresh.loaded {
+		j.q.index.move(j.id, pb.JobState_JOB_STATE_UNSPECIFIED, j.state)
 	}
 
 	f.mu.Lock()
@@ -190,6 +194,7 @@ func (f *FSM) load(rec *pb.SnapshotRecord) error {
 			enqueuedAt: p.EnqueuedAtMs, lastError: p.LastError, schedule: p.Schedule,
 		}
 		f.jobs[j.id] = j
+		f.loaded = append(f.loaded, j)
 		f.setState(j, p.State, p.DueMs)
 		j.token, j.worker = p.Token, p.Worker
 		if p.UniqueKey != "" {

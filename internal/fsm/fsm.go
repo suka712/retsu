@@ -62,6 +62,10 @@ type FSM struct {
 	uniqTimers    timerHeap[*unique]
 	sessionTimers timerHeap[*session]
 
+	// loaded collects the jobs of a snapshot while loading, since they do not
+	// come in id order as an index needs.
+	loading bool
+	loaded  []*job
 	touched map[*queue]struct{}
 	onReady func(queue string, available int)
 }
@@ -202,12 +206,16 @@ func (f *FSM) queue(name string) *queue {
 // setState moves a job between states, keeping the counters, ready lists and
 // timers in step. due is ignored for READY.
 func (f *FSM) setState(j *job, s pb.JobState, due int64) {
-	if j.state != pb.JobState_JOB_STATE_UNSPECIFIED {
-		j.q.counts[j.state]--
+	from := j.state
+	if from != pb.JobState_JOB_STATE_UNSPECIFIED {
+		j.q.counts[from]--
 	}
 	j.state = s
 	if s != pb.JobState_JOB_STATE_UNSPECIFIED {
 		j.q.counts[s]++
+	}
+	if !f.loading {
+		j.q.index.move(j.id, from, s)
 	}
 	if s != pb.JobState_JOB_STATE_LEASED {
 		j.token, j.worker = 0, ""
@@ -394,22 +402,19 @@ func truncate(s string) string {
 
 func (f *FSM) eachDead(r *pb.DeadRequest, do func(*job)) Result {
 	var dead []*job
-	pick := func(j *job) {
-		if j != nil && j.state == pb.JobState_JOB_STATE_DEAD && j.q.name == r.Queue {
-			dead = append(dead, j)
-		}
-	}
 	if len(r.Ids) > 0 {
 		ids := slices.Clone(r.Ids)
 		slices.Sort(ids)
 		for _, id := range slices.Compact(ids) {
-			pick(f.jobs[id])
+			if j := f.jobs[id]; j != nil && j.state == pb.JobState_JOB_STATE_DEAD && j.q.name == r.Queue {
+				dead = append(dead, j)
+			}
 		}
-	} else {
-		for _, j := range f.jobs {
-			pick(j)
-		}
-		sortJobs(dead)
+	} else if q := f.queues[r.Queue]; q != nil && q.counts[pb.JobState_JOB_STATE_DEAD] > 0 {
+		q.index.each(pb.JobState_JOB_STATE_DEAD, 0, func(id uint64) bool {
+			dead = append(dead, f.jobs[id])
+			return true
+		})
 	}
 	for _, j := range dead {
 		do(j)

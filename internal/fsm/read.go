@@ -90,19 +90,15 @@ func (f *FSM) Job(id uint64) *pb.Job {
 func (f *FSM) ListJobs(r *pb.ListJobsRequest) []*pb.Job {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	var js []*job
-	for _, j := range f.jobs {
-		if j.id > r.AfterId && j.q.name == r.Queue &&
-			(r.State == pb.JobState_JOB_STATE_UNSPECIFIED || r.State == j.state) {
-			js = append(js, j)
-		}
+	q := f.queues[r.Queue]
+	if q == nil || r.Limit == 0 {
+		return nil
 	}
-	sortJobs(js)
-	js = js[:min(len(js), int(r.Limit))]
-	out := make([]*pb.Job, len(js))
-	for i, j := range js {
-		out[i] = j.proto()
-	}
+	var out []*pb.Job
+	q.index.each(r.State, r.AfterId, func(id uint64) bool {
+		out = append(out, f.jobs[id].proto())
+		return len(out) < int(r.Limit)
+	})
 	return out
 }
 
