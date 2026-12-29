@@ -110,6 +110,8 @@ replicas agree.
   restart it. Cut links swallow bytes silently, as real ones do.
 - **Processes**, three nodes: SIGKILL the leader, a follower or every node at
   once, and SIGSTOP the leader so that it wakes up believing it still leads.
+- **Upgrades**, three nodes: replace a build of an older revision with this one,
+  one node at a time.
 
 Last soak, three runs of four minutes under the race detector: 357 faults, 664,162
 jobs accepted, none lost, none duplicated, and all replicas identical.
@@ -208,6 +210,13 @@ with nothing lost.
 To add a node later, start it with `-join`, then run
 `retsu cluster -add n4=10.0.0.4:7100/10.0.0.4:7000`. To retire one, stop it and
 run `retsu cluster -remove n4`.
+
+**Upgrading.** Replace nodes one at a time, as `scripts/deploy.sh` does. Nodes tell
+each other which version they can run, and the cluster moves to a new one only when
+every member can, so features that write new kinds of log entry are refused until
+the last node is upgraded. There is no way back: a node that meets an entry it does
+not know stops, rather than skip it and drift from the others. `retsu cluster` shows
+both versions.
 
 **Security.** Set `RETSU_TOKEN` on servers and clients to require it on the API.
 Without `-tls-cert` and `-tls-key` it travels in plaintext; clients then use

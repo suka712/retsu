@@ -21,6 +21,7 @@ import (
 	wal "github.com/hashicorp/raft-wal"
 	pb "github.com/suka712/retsu/api/retsuv1"
 	"github.com/suka712/retsu/internal/fsm"
+	"google.golang.org/grpc"
 )
 
 const (
@@ -58,6 +59,9 @@ type Config struct {
 	SegmentSize int
 
 	Logger *slog.Logger
+	// MaxVersion makes the node act as a build whose newest cluster version is
+	// this one, for testing upgrades.
+	MaxVersion *uint32
 	// Stream replaces the TCP transport, for fault injection.
 	Stream raft.StreamLayer
 }
@@ -74,6 +78,12 @@ type Node struct {
 	batch   *batcher
 	waiters *waiters
 	metrics *metrics
+	peers   *peers
+	greeter *grpc.Server
+
+	// membership is held while the leader admits a node or raises the cluster
+	// version, since each decision rests on the other.
+	membership sync.Mutex
 
 	stop context.CancelFunc
 	done sync.WaitGroup
@@ -110,6 +120,9 @@ func Open(cfg Config) (n *Node, err error) {
 	}
 	n = &Node{cfg: cfg, log: cfg.Logger.With("node", cfg.ID), waiters: newWaiters(), failed: make(chan error, 1)}
 	n.fsm = &raftFSM{FSM: fsm.New(n.waiters.wake)}
+	if cfg.MaxVersion != nil {
+		n.fsm.MaxVersion = *cfg.MaxVersion
+	}
 	n.metrics = newMetrics(n)
 
 	var undo []func()
@@ -205,6 +218,9 @@ func Open(cfg Config) (n *Node, err error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	n.stop = cancel
 	n.batch = newBatcher(n)
+	n.peers = newPeers(n)
+	n.greeter = servePeers(n)
+	n.done.Go(func() { n.peers.run(ctx) })
 	n.done.Go(func() { n.batch.run(ctx) })
 	n.done.Go(func() { n.watchLeadership(ctx, leadership) })
 	n.done.Go(func() { n.snapshotBySize(ctx) })
@@ -225,6 +241,7 @@ func (n *Node) Close() error {
 func (n *Node) Kill() error {
 	err := n.raft.Shutdown().Error()
 	n.stop()
+	n.greeter.Stop()
 	n.waiters.wakeAll()
 	n.done.Wait()
 	return errors.Join(err, n.trans.Close(), n.wal.Close())
@@ -314,11 +331,16 @@ func (n *Node) Status() (*pb.ClusterStatusResponse, error) {
 	out := &pb.ClusterStatusResponse{
 		NodeId: n.cfg.ID, State: n.raft.State().String(), Term: n.raft.CurrentTerm(),
 		LastIndex: n.raft.LastIndex(), CommitIndex: n.raft.CommitIndex(), AppliedIndex: n.raft.AppliedIndex(),
+		Version: n.fsm.Version(),
 	}
 	for _, s := range cf.Configuration().Servers {
+		version := n.peers.last(s.ID).GetVersion()
+		if string(s.ID) == n.cfg.ID {
+			version = n.fsm.MaxVersion
+		}
 		out.Nodes = append(out.Nodes, &pb.Node{
 			Id: string(s.ID), RaftAddr: string(s.Address), ApiAddr: n.apiAddr(s.ID),
-			Leader: s.ID == leader, Voter: s.Suffrage == raft.Voter,
+			Leader: s.ID == leader, Voter: s.Suffrage == raft.Voter, Version: version,
 		})
 	}
 	return out, nil
@@ -340,6 +362,22 @@ func (n *Node) apiAddr(id raft.ServerID) string {
 }
 
 func (n *Node) AddNode(ctx context.Context, p *pb.Node) error {
+	if !n.IsLeader() {
+		return n.NotLeader()
+	}
+	n.membership.Lock()
+	defer n.membership.Unlock()
+	if runs := n.fsm.Version(); runs > 0 {
+		h, err := n.peers.askStranger(ctx, p.RaftAddr)
+		switch {
+		case err != nil:
+			return fmt.Errorf("no answer from %s at %s; is it running, and as new as the rest? %w", p.Id, p.RaftAddr, err)
+		case h.Id != p.Id:
+			return fmt.Errorf("the node at %s is %s, not %s", p.RaftAddr, h.Id, p.Id)
+		case h.Version < runs:
+			return fmt.Errorf("the cluster runs at version %d and %s supports only %d; upgrade it first", runs, p.Id, h.Version)
+		}
+	}
 	if err := n.raft.AddVoter(raft.ServerID(p.Id), raft.ServerAddress(p.RaftAddr), 0, 10*time.Second).Error(); err != nil {
 		return n.raftError(err)
 	}

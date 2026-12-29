@@ -21,6 +21,7 @@ var (
 	descTerm    = prometheus.NewDesc("retsu_raft_term", "Current Raft term.", nil, nil)
 	descCommit  = prometheus.NewDesc("retsu_raft_commit_index", "Highest log index known to be committed.", nil, nil)
 	descApplied = prometheus.NewDesc("retsu_raft_applied_index", "Highest log index applied locally.", nil, nil)
+	descVersion = prometheus.NewDesc("retsu_cluster_version", "Version the cluster runs at.", nil, nil)
 	descFires   = prometheus.NewDesc("retsu_schedule_fires_total", "Schedule fires, by outcome.", []string{"schedule", "outcome"}, nil)
 	descNext    = prometheus.NewDesc("retsu_schedule_next_timestamp_seconds", "When the schedule next fires.", []string{"schedule"}, nil)
 )
@@ -86,6 +87,7 @@ func (m *metrics) Collect(ch chan<- prometheus.Metric) {
 		count(descFires, s.SkippedTotal, s.Name, "skipped")
 		gauge(descNext, float64(s.NextMs)/1000, s.Name)
 	}
+	gauge(descVersion, float64(m.node.fsm.Version()))
 	r := m.node.raft
 	if r == nil { // registered before Raft starts
 		return

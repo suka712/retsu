@@ -343,14 +343,15 @@ func cluster(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("answered by %s (%s), term %d, applied %d of %d\n", st.NodeId, st.State, st.Term, st.AppliedIndex, st.LastIndex)
-		w, row := table("NODE\tRAFT\tAPI\tROLE")
+		fmt.Printf("answered by %s (%s), term %d, applied %d of %d, cluster version %d\n",
+			st.NodeId, st.State, st.Term, st.AppliedIndex, st.LastIndex, st.Version)
+		w, row := table("NODE\tRAFT\tAPI\tROLE\tSUPPORTS")
 		for _, n := range st.Nodes {
 			role := "follower"
 			if n.Leader {
 				role = "leader"
 			}
-			row(n.Id, n.RaftAddr, n.ApiAddr, role)
+			row(n.Id, n.RaftAddr, n.ApiAddr, role, fmt.Sprint("version ", n.Version))
 		}
 		return w.Flush()
 	})

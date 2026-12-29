@@ -21,9 +21,10 @@ const (
 )
 
 type proposal struct {
-	op   *pb.Op
-	size int
-	done chan fsm.Result // buffered; receives exactly one result
+	op    *pb.Op
+	needs uint32 // cluster version
+	size  int
+	done  chan fsm.Result // buffered; receives exactly one result
 }
 
 // batcher folds concurrent operations into shared Raft log entries. An fsync
@@ -101,6 +102,7 @@ func (b *batcher) submit(batch []*proposal) {
 	cmd := &pb.Command{NowMs: time.Now().UnixMilli(), Ops: make([]*pb.Op, len(batch))}
 	for i, p := range batch {
 		cmd.Ops[i] = p.op
+		cmd.Version = max(cmd.Version, p.needs)
 	}
 	fail := func(err error) {
 		for _, p := range batch {
@@ -129,11 +131,22 @@ func (b *batcher) submit(batch []*proposal) {
 	}()
 }
 
+// submit queues op for the log, provided the cluster's version is new enough.
 func (n *Node) submit(ctx context.Context, op *pb.Op) (*proposal, error) {
+	needs := fsm.Needs(op)
+	if needs > 0 && n.IsLeader() {
+		if runs := n.fsm.Version(); runs < needs {
+			return nil, &VersionError{Runs: runs, Needs: needs}
+		}
+	}
+	return n.enqueue(ctx, op, needs)
+}
+
+func (n *Node) enqueue(ctx context.Context, op *pb.Op, needs uint32) (*proposal, error) {
 	if !n.IsLeader() {
 		return nil, n.NotLeader()
 	}
-	p := &proposal{op: op, size: proto.Size(op), done: make(chan fsm.Result, 1)}
+	p := &proposal{op: op, needs: needs, size: proto.Size(op), done: make(chan fsm.Result, 1)}
 	select {
 	case n.batch.in <- p:
 		return p, nil
@@ -151,6 +164,10 @@ func (n *Node) Propose(ctx context.Context, op *pb.Op) (proto.Message, error) {
 	if err != nil {
 		return nil, err
 	}
+	return n.await(ctx, p)
+}
+
+func (n *Node) await(ctx context.Context, p *proposal) (proto.Message, error) {
 	select {
 	case r := <-p.done:
 		return r.Msg, r.Err

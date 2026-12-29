@@ -87,10 +87,15 @@ func HTTP(n *node.Node) http.Handler {
 }
 
 func toStatus(err error) error {
-	var nl *node.NotLeaderError
+	var (
+		nl *node.NotLeaderError
+		ve *node.VersionError
+	)
 	switch {
 	case err == nil:
 		return nil
+	case errors.As(err, &ve):
+		return status.Error(codes.Unimplemented, err.Error())
 	case errors.As(err, &nl):
 		st := status.New(codes.FailedPrecondition, err.Error())
 		if d, derr := st.WithDetails(&pb.NotLeader{LeaderApiAddr: nl.LeaderAPIAddr}); derr == nil {

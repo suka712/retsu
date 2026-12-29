@@ -22,12 +22,18 @@ func (n *Node) lead(ctx context.Context) {
 		return
 	}
 	n.registerNodes(ctx)
+	n.raiseVersion(ctx)
 	t := time.NewTicker(timerResolution)
 	defer t.Stop()
+	upkeep := time.NewTicker(peerInterval)
+	defer upkeep.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-upkeep.C:
+			n.raiseVersion(ctx)
+			continue
 		case <-t.C:
 		}
 		now := time.Now().UnixMilli()
