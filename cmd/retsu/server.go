@@ -79,7 +79,9 @@ func runServer(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	raftKey := fs.String("raft-key", "", "its private key file")
 	verbose := fs.Bool("v", false, "log more")
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "Runs a node. With no -peer it is a cluster of one.\nIf RETSU_TOKEN is set, clients must present it.")
+		fmt.Fprintln(fs.Output(), "Runs a node. With no -peer it is a cluster of one.\n\n"+
+			"If RETSU_TOKEN is set, clients must present it. RETSU_WORKER_TOKEN is a second one that\n"+
+			"may only enqueue and run jobs, and RETSU_METRICS_TOKEN protects /metrics.")
 		fs.PrintDefaults()
 	}
 	fs.Parse(args)
@@ -123,6 +125,10 @@ func runServer(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		}
 		extra = append(extra, grpc.Creds(creds))
 	}
+	tokens := server.Tokens{Admin: os.Getenv("RETSU_TOKEN"), Worker: os.Getenv("RETSU_WORKER_TOKEN"), Metrics: os.Getenv("RETSU_METRICS_TOKEN")}
+	if tokens.Worker != "" && tokens.Admin == "" {
+		return errors.New("RETSU_WORKER_TOKEN needs RETSU_TOKEN, or the API would be open to all")
+	}
 	lis, err := net.Listen("tcp", *apiListen)
 	if err != nil {
 		return err
@@ -131,11 +137,11 @@ func runServer(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	if err != nil {
 		return err
 	}
-	api := server.New(n, os.Getenv("RETSU_TOKEN"), extra...)
+	api := server.New(n, tokens, extra...)
 	failed := make(chan error, 2)
 	go func() { failed <- api.Serve(lis) }()
 	if *httpListen != "" {
-		h := &http.Server{Addr: *httpListen, Handler: server.HTTP(n), ReadHeaderTimeout: 5 * time.Second}
+		h := &http.Server{Addr: *httpListen, Handler: server.HTTP(n, tokens), ReadHeaderTimeout: 5 * time.Second}
 		go func() { failed <- h.ListenAndServe() }()
 		defer h.Close()
 	}

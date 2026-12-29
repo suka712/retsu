@@ -237,7 +237,10 @@ the last node is upgraded. There is no way back: a node that meets an entry it d
 not know stops, rather than skip it and drift from the others. `retsu cluster` shows
 both versions.
 
-**Security.** Set `RETSU_TOKEN` on servers and clients to require it on the API.
+**Security.** Set `RETSU_TOKEN` on servers and clients to require it on the API. A
+second one, `RETSU_WORKER_TOKEN`, allows only what producers and workers need: to
+enqueue, lease and settle. `RETSU_METRICS_TOKEN` protects `/metrics`, as a bearer
+token or as the password of a login; `/healthz` and `/readyz` stay open.
 Without `-tls-cert` and `-tls-key` it travels in plaintext; clients then use
 `retsu.WithTLS`, or `RETSU_CA` for the CLI.
 
@@ -245,8 +248,7 @@ Between nodes, `-raft-ca`, `-raft-cert` and `-raft-key` turn on mutual TLS: a no
 talks only to peers with a certificate from the same CA. `retsu certs n1=10.0.0.1
 n2=10.0.0.2 n3=10.0.0.3` makes the CA and certificates. Without these flags anyone
 who can reach the Raft port can rewrite the queue. Switching an existing cluster
-over means stopping every node first, since the two modes cannot talk. The `-http`
-port has no authentication.
+over means stopping every node first, since the two modes cannot talk.
 
 **Memory.** `-max-memory` is how much jobs may take up on a node, by default a
 quarter of what the machine or its container has. As every node holds every job, the

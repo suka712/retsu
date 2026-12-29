@@ -112,7 +112,7 @@ func (c *cluster) start(m *member, s *streamLayer, l net.Listener) {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	m.node, m.api = n, server.New(n, "")
+	m.node, m.api = n, server.New(n, server.Tokens{})
 	go m.api.Serve(l)
 }
 

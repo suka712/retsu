@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -31,7 +32,7 @@ func freeAddr(t testing.TB) string {
 }
 
 // startNode runs a node with its API; peers nil makes it a cluster of one.
-func startNode(t testing.TB, id, token string, peers []node.Peer, join bool) (*node.Node, node.Peer) {
+func startNode(t testing.TB, id string, tokens server.Tokens, peers []node.Peer, join bool) (*node.Node, node.Peer) {
 	self := node.Peer{ID: id, RaftAddr: freeAddr(t), APIAddr: freeAddr(t)}
 	for _, p := range peers {
 		if p.ID == id {
@@ -50,7 +51,7 @@ func startNode(t testing.TB, id, token string, peers []node.Peer, join bool) (*n
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := server.New(n, token)
+	s := server.New(n, tokens)
 	go s.Serve(l)
 	t.Cleanup(func() { s.Stop(); n.Kill() })
 	return n, self
@@ -68,7 +69,7 @@ func dial(t testing.TB, addr string, opts ...retsu.Option) (*retsu.Client, conte
 
 func single(t *testing.T) (*retsu.Client, context.Context) {
 	t.Parallel()
-	_, p := startNode(t, "n1", "", nil, false)
+	_, p := startNode(t, "n1", server.Tokens{}, nil, false)
 	return dial(t, p.APIAddr)
 }
 
@@ -325,17 +326,67 @@ func TestScheduleFires(t *testing.T) {
 	}
 }
 
-func TestToken(t *testing.T) {
+func TestTokens(t *testing.T) {
 	t.Parallel()
-	_, p := startNode(t, "n1", "secret", nil, false)
-	good, ctx := dial(t, p.APIAddr, retsu.WithToken("secret"))
-	if _, err := good.Enqueue(ctx, retsu.Job{Queue: "q"}); err != nil {
-		t.Fatal(err)
+	n, p := startNode(t, "n1", server.Tokens{Admin: "boss", Worker: "hand", Metrics: "eye"}, nil, false)
+	admin, ctx := dial(t, p.APIAddr, retsu.WithToken("boss"))
+	hand, _ := dial(t, p.APIAddr, retsu.WithToken("hand"))
+	if err := admin.ConfigureQueue(ctx, "q", retsu.QueueConfig{}); err != nil {
+		t.Error("admin: ", err)
 	}
-	for _, opts := range [][]retsu.Option{nil, {retsu.WithToken("wrong")}} {
+
+	// A worker's token must be enough to produce and to work...
+	r, err := hand.Enqueue(ctx, retsu.Job{Queue: "q"})
+	id := must(t, r, err)
+	work(t, retsu.Worker{Client: hand, Handler: func(context.Context, *retsu.Task) error { return nil }})
+	eventually(t, "job completes", gone(ctx, admin, id))
+	// ...and for nothing else.
+	_, listed := hand.Jobs(ctx, "q", 0, 0, 1)
+	for what, err := range map[string]error{
+		"list jobs": listed, "delete a queue": hand.DeleteQueue(ctx, "q", true), "remove a node": hand.RemoveNode(ctx, "n1"),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "admin token") {
+			t.Errorf("a worker's attempt to %s gave %v", what, err)
+		}
+	}
+
+	for _, opts := range [][]retsu.Option{nil, {retsu.WithToken("wrong")}, {retsu.WithToken("eye")}} {
 		bad, ctx := dial(t, p.APIAddr, opts...)
-		if _, err := bad.Enqueue(ctx, retsu.Job{Queue: "q"}); err == nil || !strings.Contains(err.Error(), "token") {
+		if _, err := bad.Enqueue(ctx, retsu.Job{Queue: "q"}); err == nil || !strings.Contains(err.Error(), "wrong token") {
 			t.Errorf("got %v", err)
+		}
+	}
+
+	h := httptest.NewServer(server.HTTP(n, server.Tokens{Metrics: "eye"}))
+	defer h.Close()
+	get := func(path string, auth func(*http.Request)) int {
+		req, _ := http.NewRequest("GET", h.URL+path, nil)
+		auth(req)
+		res, err := h.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	bearer := func(token string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token) }
+	}
+	for _, c := range []struct {
+		path string
+		auth func(*http.Request)
+		want int
+	}{
+		{"/metrics", func(*http.Request) {}, 401},
+		{"/metrics", bearer("boss"), 401},
+		{"/metrics", bearer("eye"), 200},
+		{"/metrics", func(r *http.Request) { r.SetBasicAuth("anyone", "eye") }, 200},
+		{"/metrics", func(r *http.Request) { r.SetBasicAuth("eye", "") }, 401},
+		{"/healthz", func(*http.Request) {}, 200},
+		{"/readyz", func(*http.Request) {}, 200},
+	} {
+		if got := get(c.path, c.auth); got != c.want {
+			t.Errorf("%s gave %d, want %d", c.path, got, c.want)
 		}
 	}
 }
@@ -409,7 +460,7 @@ func TestDeleteQueue(t *testing.T) {
 // with a client that was only ever told about the first.
 func TestGrowAndShrink(t *testing.T) {
 	t.Parallel()
-	n1, p1 := startNode(t, "n1", "", nil, false)
+	n1, p1 := startNode(t, "n1", server.Tokens{}, nil, false)
 	c, ctx := dial(t, p1.APIAddr)
 	for range 100 {
 		if _, err := c.Enqueue(ctx, retsu.Job{Queue: "q", Payload: []byte("x")}); err != nil {
@@ -418,7 +469,7 @@ func TestGrowAndShrink(t *testing.T) {
 	}
 	nodes := []*node.Node{n1}
 	for _, id := range []string{"n2", "n3"} {
-		n, p := startNode(t, id, "", nil, true)
+		n, p := startNode(t, id, server.Tokens{}, nil, true)
 		if err := c.AddNode(ctx, id, p.RaftAddr, p.APIAddr); err != nil {
 			t.Fatal(err)
 		}
@@ -457,12 +508,12 @@ func TestGrowAndShrink(t *testing.T) {
 
 func TestMetricsEndpoint(t *testing.T) {
 	t.Parallel()
-	n, p := startNode(t, "n1", "", nil, false)
+	n, p := startNode(t, "n1", server.Tokens{}, nil, false)
 	c, ctx := dial(t, p.APIAddr)
 	if _, err := c.Enqueue(ctx, retsu.Job{Queue: "q"}); err != nil {
 		t.Fatal(err)
 	}
-	h := httptest.NewServer(server.HTTP(n))
+	h := httptest.NewServer(server.HTTP(n, server.Tokens{}))
 	defer h.Close()
 	res, err := h.Client().Get(h.URL + "/metrics")
 	if err != nil {

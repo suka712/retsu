@@ -3,7 +3,6 @@ package server
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,7 +15,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/keepalive"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -38,38 +36,27 @@ type server struct {
 	n *node.Node
 }
 
-// New returns a gRPC server for the node. If token is non-empty, callers must
-// send it as a bearer token. extra can add transport credentials.
-func New(n *node.Node, token string, extra ...grpc.ServerOption) *grpc.Server {
+// New returns a gRPC server for the node. extra can add transport credentials.
+func New(n *node.Node, t Tokens, extra ...grpc.ServerOption) *grpc.Server {
 	opts := []grpc.ServerOption{
 		grpc.MaxRecvMsgSize(MaxRequest),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 5 * time.Second, PermitWithoutStream: true}),
 		grpc.KeepaliveParams(keepalive.ServerParameters{Time: 20 * time.Second, Timeout: 10 * time.Second}),
 	}
-	if token != "" {
-		opts = append(opts, grpc.UnaryInterceptor(requireToken(token)))
+	if t.Admin != "" {
+		opts = append(opts, grpc.UnaryInterceptor(t.check))
 	}
 	s := grpc.NewServer(append(opts, extra...)...)
 	pb.RegisterRetsuServer(s, &server{n: n})
 	return s
 }
 
-func requireToken(token string) grpc.UnaryServerInterceptor {
-	want := []byte("Bearer " + token)
-	return func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
-		got := metadata.ValueFromIncomingContext(ctx, "authorization")
-		if len(got) != 1 || subtle.ConstantTimeCompare([]byte(got[0]), want) != 1 {
-			return nil, status.Error(codes.Unauthenticated, "missing or wrong token")
-		}
-		return next(ctx, req)
-	}
-}
-
 // HTTP serves /metrics, /healthz (process is up) and /readyz (a leader is
-// known, so requests can be served or redirected).
-func HTTP(n *node.Node) http.Handler {
+// known, so requests can be served or redirected). Only the first needs a token,
+// as the others give nothing away and are for load balancers and scripts.
+func HTTP(n *node.Node, t Tokens) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", promhttp.HandlerFor(n.Registry(), promhttp.HandlerOpts{}))
+	mux.Handle("GET /metrics", t.login(promhttp.HandlerFor(n.Registry(), promhttp.HandlerOpts{})))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		st, err := n.Status()
