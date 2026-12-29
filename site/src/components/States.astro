@@ -5,7 +5,7 @@ const moves = [
   { id: 'enqueue', name: 'Enqueue', says: 'A new job is READY at once, or SCHEDULED if it was given a delay or a time.' },
   { id: 'timer', name: 'Timer', says: 'When a delay or a backoff ends, the job becomes READY.' },
   { id: 'lease', name: 'Lease', says: 'A worker takes the job for a limited time. The attempt count goes up by one and the lease gets a new token.' },
-  { id: 'ack', name: 'ACK', says: 'The work is done, and the job is removed.' },
+  { id: 'ack', name: 'ACK', says: 'The work is done, and the job is removed. A queue can keep it for a while instead, as DONE, with its result.' },
   { id: 'nack', name: 'NACK', says: 'The work failed. The job waits, starting around 1 s and growing to at most 10 min, or goes to DEAD at the attempt limit, which is 10 unless you change it.' },
   { id: 'extend', name: 'EXTEND', says: 'The worker needs longer and renews its lease.' },
   { id: 'release', name: 'RELEASE', says: 'The worker hands the job back unfinished. This attempt does not count.' },
@@ -72,7 +72,7 @@ const heaps = line('M70 60H350', 'timed') + timer(210, 34) + line('M210 47V60', 
   <div class="wrap">
     <div class="head">
       <h2>The life of a job</h2>
-      <div class="prose"><p>A job is always in one of four states until it is removed. Workers report back with ACK, NACK, KILL, EXTEND or RELEASE. If a worker says nothing, time decides.</p></div>
+      <div class="prose"><p>A job is in one of these four states until it is removed. If it has to run after other jobs, it is WAITING before that. Workers report back with ACK, NACK, KILL, EXTEND or RELEASE. If a worker says nothing, time decides.</p></div>
     </div>
     <figure class="plate graph">
       <svg class="wide" viewBox="0 0 870 370" role="img" aria-label={label} set:html={wide} />
@@ -87,7 +87,7 @@ const heaps = line('M70 60H350', 'timed') + timer(210, 34) + line('M210 47V60', 
       <figure class="plate">
         <h3>Ten priorities</h3>
         <svg viewBox="0 0 430 244" role="img" aria-label="Ten lanes of waiting jobs, priority 9 at the top. The oldest job in the highest lane that is not empty goes next." set:html={lanes} />
-        <figcaption>The highest first, then the oldest. A queue can be paused, or limited in how many jobs are out at once.</figcaption>
+        <figcaption>The highest first, then the oldest, or by turns if the queue has weights. A queue can be paused, or limited in how many jobs are out at once or start each second.</figcaption>
       </figure>
       <figure class="plate">
         <h3>Three heaps of timers</h3>

@@ -4,7 +4,7 @@
 export type Line = [op: string, detail: string] | string | { cut: string; resume: number };
 
 export const lines: Line[][] = [
-  [['PutNode', 'n1'], ['PutNode', 'n2'], ['PutNode', 'n3'], ['PutQueue', 'email']],
+  [['PutNode', 'n1'], ['PutNode', 'n2'], ['PutNode', 'n3'], ['SetVersion', '4'], ['PutQueue', 'email']],
   [
     ['Enqueue', 'j1 → READY'],
     ['Lease', 'j1, token 1'],
@@ -18,6 +18,7 @@ export const lines: Line[][] = [
     ['Cancel', 'j14'],
     ['RequeueDead', 'j9 → READY'],
     ['PurgeDead', 'email'],
+    ['DeleteQueue', 'trial'],
     ['DeleteSchedule', 'report'],
     { cut: 'snapshot, log cut', resume: 16385 },
   ],
@@ -38,6 +39,6 @@ export const lines: Line[][] = [
     ['Fire', 'nightly → j41'],
   ],
   ['n1 killed', 'n2 elected by 2 of 3', ['Enqueue', 'seq 12 accepted'], 'n1 back, catching up'],
-  ['664,162 jobs, 357 faults', '0 lost, 0 duplicated', 'n1 = n2 = n3'],
-  [['RemoveNode', 'n3'], 'end: 13 of 13 operations'],
+  ['440,933 jobs, 435 faults', '0 lost, 0 duplicated', 'n1 = n2 = n3'],
+  [['RemoveNode', 'n3'], 'end: 15 of 15 operations'],
 ];

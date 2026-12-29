@@ -4,7 +4,7 @@ import { operations, snapshot } from '../data/facts';
 <section id="log" class="section" data-surface="light">
   <div class="wrap">
     <div class="head">
-      <h2>Thirteen things can happen</h2>
+      <h2>Fifteen things can happen</h2>
       <div class="prose"><p>This is every operation the log can hold. Nothing else can change the state, so a new leader already knows who holds which job, and a restarted node can work it all out again.</p></div>
     </div>
     <ul class="ops">
@@ -24,13 +24,13 @@ import { operations, snapshot } from '../data/facts';
         <b></b>
       </div>
       <p class="mono ends"><span>in the snapshot</span><span>still in the log</span></p>
-      <h3>With a million jobs in memory</h3>
+      <h3>With a million jobs</h3>
       <dl>
         {snapshot.map((s) => (
           <div>
             <dt>{s.label}</dt>
             <dd class="num">{s.value}</dd>
-            <dd class="scale"><i class={s.label === 'Pause' ? 'hot' : ''} style={`width:${(s.s / 0.7) * 100}%`}></i></dd>
+            <dd class="scale"><i class={s.label === 'Pause' ? 'hot' : ''} style={`width:${s.s * 100}%`}></i></dd>
             <dd class="note">{s.note}</dd>
           </div>
         ))}
@@ -39,9 +39,8 @@ import { operations, snapshot } from '../data/facts';
   </div>
 </section>
 <style>
-  .ops { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); border: 1px solid var(--rule); border-width: 1px 0 0 1px; }
+  .ops { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid var(--rule); border-width: 1px 0 0 1px; }
   .ops li { border: 1px solid var(--rule); border-width: 0 1px 1px 0; padding: 18px; }
-  .ops li:last-child { grid-column: 1 / -1; } /* 13 is one over in 2, 3 and 4 columns */
   .ops svg { width: 32px; height: 32px; margin-bottom: 20px; }
   .ops path { stroke: var(--ink); stroke-width: 1.25; }
   .ops h3 { font-weight: 500; font-size: 0.9375rem; }
@@ -62,4 +61,9 @@ import { operations, snapshot } from '../data/facts';
   .scale { height: 8px; margin: 12px 0; background: var(--well); }
   .scale i { display: block; height: 100%; background: var(--steel); }
   .scale .hot { background: var(--signal); }
+  @media (max-width: 1099px) { .ops { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 699px) {
+    .ops { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ops li:last-child { grid-column: 1 / -1; } /* 15 is one over in 2 columns */
+  }
 </style>
