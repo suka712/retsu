@@ -106,6 +106,10 @@ func openLog(dataDir string, segmentSize int, logger hclog.Logger) (*logStore, e
 		return nil, err
 	}
 	dir := filepath.Join(dataDir, "wal")
+	if err := finishSealing(dir); err != nil {
+		file.Close()
+		return nil, err
+	}
 	w, err := wal.Open(dir, wal.WithLogger(logger), wal.WithSegmentSize(segmentSize))
 	if err != nil {
 		file.Close()
