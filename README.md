@@ -149,7 +149,8 @@ process; to deduplicate across restarts, set `UniqueKey`.
 
 **Reads are never stale.** Before it answers, the leader waits until it knows
 everything its predecessors committed and confirms with a majority that it still
-leads. That costs a round trip and no disk write.
+leads. Answers to heartbeats from before the read do not count: a leader that was frozen
+wakes up to some. That costs a round trip and no disk write.
 
 **Cron fires compare and set.** A fire names the exact time it is for and does
 nothing if that time was already handled, so a deposed leader cannot fire twice.
@@ -190,11 +191,11 @@ made 17 faults: 30,610 jobs accepted, none lost, none duplicated, and all replic
 reporting the same totals.
 
 **Histories.** During the same faults a few more clients record every call and what they
-were told, and ask every node whether it leads or not. Then
-[porcupine](https://github.com/anishathalye/porcupine) looks for an order of the calls
-that explains all of it, on a queue where one thing happens at a time. That checks what
-counting jobs cannot: that jobs come in order, that no read is stale, and that a lease,
-a settlement or a retry has just the effect that the client was told.
+were told, and ask every node whether it leads or not. Then the test looks for an order of
+the calls that explains all of it, on a queue where one thing happens at a time. That
+checks what counting jobs cannot: that jobs come in order, that no read is stale, and that
+a lease, a settlement or a retry has just the effect that the client was told. It found a
+stale read this way, one that took a frozen leader and a few milliseconds to happen.
 
 **Damaged files.** A changed byte in the log, its metadata, a snapshot or a payload
 keeps a node from starting, or stops it when it gets there, with a message that says

@@ -3,7 +3,6 @@ module github.com/suka712/retsu
 go 1.27.5
 
 require (
-	github.com/anishathalye/porcupine v1.3.1
 	github.com/hanwen/go-fuse/v2 v2.12.1
 	github.com/hashicorp/go-hclog v1.6.3
 	github.com/hashicorp/raft v1.8.0

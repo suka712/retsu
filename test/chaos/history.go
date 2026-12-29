@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anishathalye/porcupine"
 	pb "github.com/suka712/retsu/api/retsuv1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
@@ -48,8 +47,7 @@ type recorded struct {
 	name string
 
 	mu       sync.Mutex
-	calls    []porcupine.Operation
-	doubts   []porcupine.Operation // leases that nobody heard back from
+	calls    []recordedCall
 	enqueued int
 	ids      map[int]uint64 // of the jobs known to be in the queue, by number
 }
@@ -191,18 +189,26 @@ type queued struct {
 
 type totals struct{ ready, leased, dead, enqueued, completed uint64 }
 
+type recordedCall struct {
+	client     int
+	start, end time.Duration
+	call
+	outcome
+}
+
+const never = time.Duration(math.MaxInt64)
+
 func (q *recorded) record(client int, in call, start time.Time, out outcome) {
-	end := int64(math.MaxInt64) // it may still happen at any time
-	if !out.unknown {
-		end = int64(time.Since(q.h.start))
+	c := recordedCall{client, start.Sub(q.h.start), time.Since(q.h.start), in, out}
+	if out.unknown {
+		c.end = never // it may still happen at any time
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	o := porcupine.Operation{ClientId: client, Input: in, Call: int64(start.Sub(q.h.start)), Output: out, Return: end}
+	q.calls = append(q.calls, c)
 	if out.unknown && in.kind == lease {
-		q.doubts = append(q.doubts, o)
-	} else {
-		q.calls = append(q.calls, o)
+		c.call = call{kind: giveBack, try: in.try}
+		q.calls = append(q.calls, c)
 	}
 }
 
@@ -470,30 +476,195 @@ func (m model) step(in call, out outcome) (bool, model) {
 	panic("unknown kind of call")
 }
 
-var seed = maphash.MakeSeed()
+// changes reports whether the call may change the queue.
+func (c recordedCall) changes() bool {
+	return c.unknown || c.kind == enqueue || c.kind == lease || c.kind == settle && c.ok
+}
 
-var queueModel = porcupine.Model{
-	Init: func() any { return model{} },
-	Step: func(s, in, out any) (bool, any) {
-		ok, next := s.(model).step(in.(call), out.(outcome))
-		return ok, next
-	},
-	Equal: func(a, b any) bool {
-		x, y := a.(model), b.(model)
-		return x.id == y.id && x.token == y.token && x.totals == y.totals && slices.Equal(x.ready, y.ready) && slices.Equal(x.others, y.others)
-	},
-	Hash: func(s any) uint64 {
-		var h maphash.Hash
-		h.SetSeed(seed)
-		m := s.(model)
-		maphash.WriteComparable(&h, m.totals)
-		for _, js := range [][]queued{m.ready, m.others} {
-			for _, j := range js {
-				maphash.WriteComparable(&h, j)
+// search looks for an order of calls, which are sorted by their start.
+//
+// A call that changes nothing can happen as soon as its answer is right: if it can happen
+// later, it can also happen now. So there is no need to try both, which matters when many
+// reads wait for a node that is frozen.
+//
+// Most leases that nobody heard back from never happened, or a read would have seen them.
+// So it begins with none of those having happened, and allows for more and more.
+type search struct {
+	calls    []recordedCall
+	deadline time.Time
+	done     []bool
+	order    []int
+	longest  []int
+	tried    map[uint64]bool // what is done and what the queue is like, by hash
+	seed     maphash.Seed
+	late     bool
+	seen     map[int]bool // the leases that a client saw, by try
+	extra    int          // how many others may still happen
+	short    bool         // whether more would have made a difference
+}
+
+// next lists the calls that may be the next to happen, and reports whether any are left
+// that must. None can be that began after another had ended.
+func (s *search) next() (next []int, left bool) {
+	end := never
+	for i, c := range s.calls {
+		if c.start > end {
+			break
+		}
+		if !s.done[i] {
+			next = append(next, i)
+			end = min(end, c.end)
+		}
+	}
+	return next, end < never
+}
+
+func (s *search) push(i int) {
+	s.done[i] = true
+	s.order = append(s.order, i)
+}
+
+func (s *search) pop(to int) {
+	for _, i := range s.order[to:] {
+		s.done[i] = false
+	}
+	s.order = s.order[:to]
+}
+
+func (s *search) from(m model) bool {
+	at := len(s.order)
+	next, left := s.next()
+	for again := true; again; {
+		again = false
+		for _, i := range next {
+			if c := s.calls[i]; !c.changes() {
+				if ok, _ := m.step(c.call, c.outcome); ok {
+					s.push(i)
+					again = true
+				}
 			}
 		}
-		return h.Sum64()
-	},
+		if again {
+			next, left = s.next()
+		}
+	}
+	if len(s.order) > len(s.longest) {
+		s.longest = slices.Clone(s.order)
+	}
+	if !left {
+		return true
+	}
+	h := s.hash(m)
+	s.late = s.late || time.Now().After(s.deadline)
+	if s.late || s.tried[h] {
+		s.pop(at)
+		return false
+	}
+	s.tried[h] = true
+	for _, unknown := range []bool{false, true} {
+		unseen := 0
+		for _, i := range next {
+			c := s.calls[i]
+			if c.unknown != unknown || !c.changes() {
+				continue
+			}
+			cost := 0
+			if c.kind == lease && c.unknown && !s.seen[c.try] {
+				// Nothing tells these apart, so if one happens, it may as well be the first.
+				if unseen++; unseen > 1 {
+					continue
+				}
+				cost = 1
+			}
+			ok, after := m.step(c.call, c.outcome)
+			if !ok {
+				continue
+			}
+			if cost > s.extra {
+				s.short = true
+				continue
+			}
+			s.extra -= cost
+			s.push(i)
+			if s.from(after) {
+				return true
+			}
+			s.pop(len(s.order) - 1)
+			s.extra += cost
+		}
+	}
+	s.pop(at)
+	return false
+}
+
+func (s *search) hash(m model) uint64 {
+	var h maphash.Hash
+	h.SetSeed(s.seed)
+	for i, d := range s.done {
+		if d {
+			maphash.WriteComparable(&h, i)
+		}
+	}
+	maphash.WriteComparable(&h, m.totals)
+	maphash.WriteComparable(&h, m.id)
+	maphash.WriteComparable(&h, m.token)
+	maphash.WriteComparable(&h, s.extra)
+	for _, js := range [][]queued{m.ready, m.others} {
+		maphash.WriteComparable(&h, len(js))
+		for _, j := range js {
+			maphash.WriteComparable(&h, j)
+		}
+	}
+	return h.Sum64()
+}
+
+// check looks for an order that explains the calls. If there is none, it says why.
+func check(calls []recordedCall, limit time.Duration) error {
+	calls = slices.Clone(calls)
+	slices.SortStableFunc(calls, func(a, b recordedCall) int { return cmp.Compare(a.start, b.start) })
+	s := &search{calls: calls, deadline: time.Now().Add(limit), done: make([]bool, len(calls)), seed: maphash.MakeSeed(), seen: map[int]bool{}}
+	for _, c := range calls {
+		s.seen[c.job.try] = true
+	}
+	for extra := 0; ; extra++ {
+		s.extra, s.short, s.tried = extra, false, map[uint64]bool{}
+		if s.from(model{}) {
+			return nil
+		}
+		if s.late || !s.short {
+			break
+		}
+	}
+	what := "no order explains"
+	if s.late {
+		what = fmt.Sprintf("found no order within %v that explains", limit)
+	}
+	return fmt.Errorf("%s what clients saw. The longest is\n%s", what, s.explain())
+}
+
+// explain shows the longest order found, and the calls that do not fit in after it.
+func (s *search) explain() string {
+	var b strings.Builder
+	show := func(i int) {
+		c := s.calls[i]
+		end := "never"
+		if c.end < never {
+			end = fmt.Sprintf("%.4f", c.end.Seconds())
+		}
+		fmt.Fprintf(&b, "%4d  %d  %.4f to %s  %+v  %+v\n", i, c.client, c.start.Seconds(), end, c.call, c.outcome)
+	}
+	m := model{}
+	for _, i := range s.longest {
+		show(i)
+		_, m = m.step(s.calls[i].call, s.calls[i].outcome)
+	}
+	fmt.Fprintf(&b, "which leaves %+v\nand does not go on with\n", m)
+	for i := range s.calls {
+		if !slices.Contains(s.longest, i) {
+			show(i)
+		}
+	}
+	return b.String()
 }
 
 // finish stops the clients and checks what they saw.
@@ -501,89 +672,22 @@ func (h *history) finish() {
 	h.t.Helper()
 	h.stop()
 	h.wg.Wait()
-	calls, doubts, longest := 0, 0, time.Duration(0)
+	calls, unknown, longest := 0, 0, time.Duration(0)
 	for _, q := range h.queues {
 		start := time.Now()
-		res := q.check(start.Add(30 * time.Second))
-		took := time.Since(start)
-		if res != porcupine.Ok {
-			_, info := porcupine.CheckOperationsVerbose(queueModel, q.calls, time.Second)
-			h.t.Errorf("no order explains what clients of %s saw (%s, after %v, with %d leases in doubt)\n%s", q.name, res, took, len(q.doubts), explain(q.calls, info))
+		if err := check(q.calls, 30*time.Second); err != nil {
+			h.t.Errorf("%s: %v", q.name, err)
 			return
 		}
-		calls, doubts, longest = calls+len(q.calls), doubts+len(q.doubts), max(longest, took)
-	}
-	h.t.Logf("found an order for %d calls to %d queues, with %d leases in doubt, in at most %v", calls, len(h.queues), doubts, longest)
-}
-
-// check looks for an order. Most of the leases in doubt never happened, so it begins
-// with none of them but those that were seen, and then adds more and more. Leaving it
-// all to one search takes far too long.
-func (q *recorded) check(deadline time.Time) porcupine.CheckResult {
-	seen := map[int]bool{}
-	for _, o := range q.calls {
-		seen[o.Output.(outcome).job.try] = true
-	}
-	result := porcupine.Illegal
-	var try func(calls, doubts []porcupine.Operation, extra int) bool
-	try = func(calls, doubts []porcupine.Operation, extra int) bool {
-		if len(doubts) == 0 {
-			if extra > 0 {
-				return false
-			}
-			left := time.Until(deadline)
-			if left <= 0 {
-				result = porcupine.Unknown
-				return true
-			}
-			res := porcupine.CheckOperationsTimeout(queueModel, calls, left)
-			if res != porcupine.Illegal {
-				result = res
-			}
-			return res != porcupine.Illegal
-		}
-		d, rest := doubts[0], doubts[1:]
-		happened := slices.Concat(calls, doubts[:1])
-		back := d
-		back.Input = call{kind: giveBack, try: d.Input.(call).try}
-		if seen[back.Input.(call).try] {
-			return try(happened, rest, extra) || extra > 0 && try(append(happened, back), rest, extra-1)
-		}
-		return try(calls, rest, extra) || extra > 0 && (try(happened, rest, extra-1) || try(append(happened, back), rest, extra-1))
-	}
-	for extra := range len(q.doubts) + 1 {
-		if try(q.calls, q.doubts, extra) {
-			break
-		}
-	}
-	return result
-}
-
-// explain shows the longest order found, and the calls that do not fit in after it.
-func explain(calls []porcupine.Operation, info porcupine.LinearizationInfo) string {
-	var best []int
-	for _, orders := range info.PartialLinearizations() {
-		for _, o := range orders {
-			if len(o) > len(best) {
-				best = o
+		longest = max(longest, time.Since(start))
+		for _, c := range q.calls {
+			if c.kind != giveBack {
+				calls++
+				if c.unknown {
+					unknown++
+				}
 			}
 		}
 	}
-	var b strings.Builder
-	show := func(i int) {
-		o := calls[i]
-		fmt.Fprintf(&b, "%4d  %d  %.4f to %.4f  %+v  %+v\n", i, o.ClientId, time.Duration(o.Call).Seconds(), time.Duration(o.Return).Seconds(), o.Input, o.Output)
-	}
-	m := model{}
-	for _, i := range best {
-		show(i)
-		_, m = m.step(calls[i].Input.(call), calls[i].Output.(outcome))
-	}
-	fmt.Fprintf(&b, "leaves %+v\nand does not go on with\n", m)
-	for i := range calls {
-		if !slices.Contains(best, i) {
-			show(i)
-		}
-	}
-	return b.String()
+	h.t.Logf("found an order for %d calls to %d queues, %d of them without an answer, in at most %v", calls, len(h.queues), unknown, longest)
 }
