@@ -136,7 +136,7 @@ replicas agree.
 - **Upgrades**, three nodes: replace a build of an older revision with this one,
   one node at a time.
 
-Last soak, three runs of four minutes under the race detector: 357 faults, 664,162
+Last soak, three runs of four minutes under the race detector: 759 faults, 1,313,710
 jobs accepted, none lost, none duplicated, and all replicas identical.
 
 **On separate machines.** `TestDeployed` kills and freezes the services of a real
