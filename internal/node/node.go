@@ -106,6 +106,7 @@ type Node struct {
 	// caughtUp is the last term in which this node, as leader, had applied
 	// everything that earlier leaders committed.
 	caughtUp atomic.Uint64
+	answers  *answers
 
 	// membership is held while the leader admits a node or raises the cluster
 	// version, since each decision rests on the other.
@@ -237,6 +238,7 @@ func Open(cfg Config) (n *Node, err error) {
 	tc.Stream = n.mux
 	trans := raft.NewNetworkTransportWithConfig(tc)
 	n.trans = trans
+	n.answers = newAnswers()
 	undo = append(undo, func() { trans.Close() })
 
 	leadership := make(chan bool, 16)
@@ -269,7 +271,7 @@ func Open(cfg Config) (n *Node, err error) {
 			}
 		}
 	}
-	if n.raft, err = raft.NewRaft(rc, n.fsm, store, store, snaps, safeTransport{n.trans}); err != nil {
+	if n.raft, err = raft.NewRaft(rc, n.fsm, store, store, snaps, readTransport{safeTransport{n.trans}, n.answers}); err != nil {
 		if damaged := snaps.damaged(); damaged != nil {
 			return nil, damaged
 		}

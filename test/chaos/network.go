@@ -24,14 +24,15 @@ type link struct{ from, to string }
 type network struct {
 	mu    sync.Mutex
 	cut   map[link]bool
-	rate  map[string]int    // bytes a second that a node can receive on a connection
+	rate  map[string]int // bytes a second that a node can receive on a connection
+	held  map[string]chan struct{}
 	delay time.Duration     // one way, on every link; set before starting nodes
 	addrs map[string]string // address to node id
 	conns map[*conn]struct{}
 }
 
 func newNetwork() *network {
-	return &network{cut: map[link]bool{}, rate: map[string]int{}, addrs: map[string]string{}, conns: map[*conn]struct{}{}}
+	return &network{cut: map[link]bool{}, rate: map[string]int{}, held: map[string]chan struct{}{}, addrs: map[string]string{}, conns: map[*conn]struct{}{}}
 }
 
 func (n *network) isCut(from, to string) bool {
@@ -62,6 +63,20 @@ func (n *network) slow(id string, rate int) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.rate[id] = rate
+}
+
+// hold keeps back what arrives at a node, as if it was frozen, until it is let go.
+func (n *network) hold(id string) (letGo func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	gate := make(chan struct{})
+	n.held[id] = gate
+	return func() {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		delete(n.held, id)
+		close(gate)
+	}
 }
 
 type streamLayer struct {
@@ -154,7 +169,16 @@ func (c *conn) deliver(delay time.Duration) {
 	}
 }
 
-func (c *conn) Read(p []byte) (int, error) { return c.r.Read(p) }
+func (c *conn) Read(p []byte) (int, error) {
+	k, err := c.r.Read(p)
+	c.n.mu.Lock()
+	gate := c.n.held[c.self]
+	c.n.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	return k, err
+}
 
 func (c *conn) Write(p []byte) (int, error) {
 	if c.lossy.Load() || c.n.isCut(c.self, c.peer) {
