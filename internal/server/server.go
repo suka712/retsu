@@ -281,7 +281,11 @@ func (s *server) PutSchedule(ctx context.Context, r *pb.PutScheduleRequest) (*pb
 	if err := checkJob(r.Job); err != nil {
 		return nil, err
 	}
-	next, err := node.NextFire(r.Cron, r.Timezone, time.Now())
+	now, ok := s.n.Now()
+	if !ok {
+		now = time.Now()
+	}
+	next, err := node.NextFire(r.Cron, r.Timezone, now)
 	if err != nil {
 		return nil, invalid("%v", err)
 	}

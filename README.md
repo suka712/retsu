@@ -74,10 +74,16 @@ cron fires all go through one Raft log
 [raft-wal](https://github.com/hashicorp/raft-wal)). A lease is therefore a
 replicated fact, and a new leader knows exactly who holds what.
 
-**The state machine never looks at a clock.** Each entry carries the leader's
-time, and replicas move their clock to `max(current, entry)`. Expired leases, due
-retries and backoff jitter (a hash, not a random number) come out identical on
-every node, including one restored from a snapshot.
+**The state machine never looks at a clock.** Each entry carries the time, and
+replicas move their clock to `max(current, entry)`. Expired leases, due retries and
+backoff jitter (a hash, not a random number) come out identical on every node,
+including one restored from a snapshot.
+
+**No single clock is believed.** Nodes compare clocks every second, and the time has
+reached T once a majority of them say so. A leader whose clock is an hour out
+therefore neither ends every lease early nor stops the retries of whoever leads next,
+yet after a long outage, when all clocks have moved on, late jobs are due at once. A
+cluster of one has only its own clock to go by.
 
 **Batches form by themselves.** An fsync costs the same for one operation as for
 a thousand. While two entries are in flight, arriving operations collect into the
@@ -106,8 +112,9 @@ jobs, that no fencing token was granted twice, that totals balance, and that all
 replicas agree.
 
 - **Partitions**, five nodes: isolate the leader, strand it in a minority, let it
-  send but not hear (and the reverse), split so that nobody has a majority, and
-  restart it. Cut links swallow bytes silently, as real ones do.
+  send but not hear (and the reverse), split so that nobody has a majority, set one
+  clock an hour wrong, and restart it. Cut links swallow bytes silently, as real ones
+  do.
 - **Processes**, three nodes: SIGKILL the leader, a follower or every node at
   once, and SIGSTOP the leader so that it wakes up believing it still leads.
 - **Upgrades**, three nodes: replace a build of an older revision with this one,
@@ -134,8 +141,7 @@ acknowledging before commit, and reading the local clock in the state machine. I
 caught each one. A separate randomised test compares a replica with one that is
 repeatedly rebuilt from snapshots.
 
-Not tested: power loss (SIGKILL leaves the page cache intact), disk corruption,
-and clocks that jump.
+Not tested: power loss (SIGKILL leaves the page cache intact) and disk corruption.
 
 ## Performance
 
@@ -231,7 +237,8 @@ port has no authentication.
 
 **Monitoring.** `-http` serves `/metrics`, `/healthz` and `/readyz`. Worth
 alerting on: `retsu_queue_jobs{state="dead"}`, growth in
-`retsu_queue_jobs{state="ready"}`, and `sum(retsu_raft_leader) != 1`. Queue totals
+`retsu_queue_jobs{state="ready"}`, `sum(retsu_raft_leader) != 1`, and
+`abs(retsu_clock_offset_seconds) > 1`, a machine whose clock is wrong. Queue totals
 are replicated, so read them from one node rather than summing across nodes.
 
 ## Limits

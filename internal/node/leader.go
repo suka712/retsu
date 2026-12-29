@@ -36,12 +36,14 @@ func (n *Node) lead(ctx context.Context) {
 			continue
 		case <-t.C:
 		}
-		now := time.Now().UnixMilli()
-		for _, s := range n.fsm.DueSchedules(now) {
-			n.fire(ctx, s, now)
+		if now, ok := n.Now(); ok {
+			for _, s := range n.fsm.DueSchedules(now.UnixMilli()) {
+				n.fire(ctx, s, now)
+			}
 		}
 		// Any command advances the clock, so an explicit tick is only needed
 		// when nothing else has done so. Loop: one tick expires a bounded batch.
+		now := n.clock.stamp(ctx)
 		for at, ok := n.fsm.NextTimer(); ok && at <= now; at, ok = n.fsm.NextTimer() {
 			if _, err := n.Propose(ctx, &pb.Op{Op: &pb.Op_Tick{Tick: &pb.Tick{}}}); err != nil {
 				break
@@ -67,10 +69,10 @@ func (n *Node) registerNodes(ctx context.Context) {
 	}
 }
 
-func (n *Node) fire(ctx context.Context, s *pb.Schedule, now int64) {
+func (n *Node) fire(ctx context.Context, s *pb.Schedule, now time.Time) {
 	// Counting from now, not from the missed time, collapses fires missed
 	// during an outage into this one.
-	next, err := NextFire(s.Cron, s.Timezone, time.UnixMilli(now))
+	next, err := NextFire(s.Cron, s.Timezone, now)
 	if err != nil {
 		n.log.Error("schedule disabled", "name", s.Name, "err", err)
 		next = math.MaxInt64

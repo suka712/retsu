@@ -7,7 +7,7 @@ import pb "github.com/suka712/retsu/api/retsuv1"
 // upgrade nothing is logged that an older member would not understand.
 //
 //	0  before nodes told each other their version
-//	1  set_version
+//	1  set_version; the leader writes the time that a majority agrees on
 const Version = 1
 
 // Needs returns the cluster version that op needs.

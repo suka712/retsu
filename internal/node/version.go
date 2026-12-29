@@ -8,6 +8,10 @@ import (
 	pb "github.com/suka712/retsu/api/retsuv1"
 )
 
+// clockVersion is the cluster version from which every node tells the others the
+// time. Before that a leader has only its own clock to go by.
+const clockVersion = 1
+
 // VersionError means an operation has to wait until every node is upgraded.
 type VersionError struct{ Runs, Needs uint32 }
 

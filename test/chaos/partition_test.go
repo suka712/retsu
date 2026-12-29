@@ -193,7 +193,8 @@ func (c *cluster) checkConverged() {
 
 func TestPartitions(t *testing.T) {
 	t.Parallel()
-	c := startCluster(t, 5, nil)
+	clocks := make(skewed, 5)
+	c := startCluster(t, 5, clocks.tune)
 	c.leader()
 	w := startWorkload(t, c.addrs())
 	hold := func(r *rand.Rand) { time.Sleep(500*time.Millisecond + time.Duration(r.IntN(1500))*time.Millisecond) }
@@ -246,6 +247,12 @@ func TestPartitions(t *testing.T) {
 			}
 			hold(r)
 			c.net.heal()
+		},
+		"wrong clock": func(r *rand.Rand) { // one at a time, until the next
+			for i := range clocks {
+				clocks[i].Store(0)
+			}
+			clocks[r.IntN(len(clocks))].Store(int64(time.Hour) * int64(1-2*r.IntN(2)))
 		},
 		"restart leader": func(r *rand.Rand) {
 			l := c.leader()

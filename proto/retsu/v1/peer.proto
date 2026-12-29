@@ -17,4 +17,6 @@ message HelloResponse {
   string id = 1;
   // The newest cluster version this node can run.
   uint32 version = 2;
+  // Its clock, in nanoseconds since the Unix epoch.
+  int64 clock_ns = 3;
 }

@@ -62,6 +62,8 @@ type Config struct {
 	// MaxVersion makes the node act as a build whose newest cluster version is
 	// this one, for testing upgrades.
 	MaxVersion *uint32
+	// Now replaces the machine's clock, for testing wrong ones.
+	Now func() time.Time
 	// Stream replaces the TCP transport, for fault injection.
 	Stream raft.StreamLayer
 }
@@ -79,6 +81,7 @@ type Node struct {
 	waiters *waiters
 	metrics *metrics
 	peers   *peers
+	clock   *clock
 	greeter *grpc.Server
 
 	// membership is held while the leader admits a node or raises the cluster
@@ -114,6 +117,9 @@ func Open(cfg Config) (n *Node, err error) {
 	}
 	if cfg.SegmentSize == 0 {
 		cfg.SegmentSize = wal.DefaultSegmentSize
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
@@ -218,6 +224,7 @@ func Open(cfg Config) (n *Node, err error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	n.stop = cancel
 	n.batch = newBatcher(n)
+	n.clock = &clock{n: n, start: time.Now()}
 	n.peers = newPeers(n)
 	n.greeter = servePeers(n)
 	n.done.Go(func() { n.peers.run(ctx) })

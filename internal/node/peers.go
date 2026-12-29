@@ -24,7 +24,8 @@ const (
 
 // peers knows what the other members last said about themselves.
 type peers struct {
-	n *Node
+	n    *Node
+	kick chan struct{} // ask again now
 
 	mu    sync.Mutex
 	conns map[string]*grpc.ClientConn // by Raft address
@@ -33,13 +34,14 @@ type peers struct {
 
 type answer struct {
 	*pb.HelloResponse
-	at time.Time
+	at    time.Time
+	ahead time.Duration // its clock, less our elapsed time
 }
 
 func (a answer) fresh() bool { return a.HelloResponse != nil && time.Since(a.at) < peerFresh }
 
 func newPeers(n *Node) *peers {
-	return &peers{n: n, conns: map[string]*grpc.ClientConn{}, known: map[raft.ServerID]answer{}}
+	return &peers{n: n, kick: make(chan struct{}, 1), conns: map[string]*grpc.ClientConn{}, known: map[raft.ServerID]answer{}}
 }
 
 // run keeps asking until ctx ends.
@@ -56,14 +58,17 @@ func (p *peers) run(ctx context.Context) {
 				continue
 			}
 			wg.Go(func() {
+				asked := p.n.clock.elapsed()
 				r, err := p.ask(ctx, string(s.Address))
+				answered := p.n.clock.elapsed()
 				if err != nil {
 					p.n.log.Debug("peer did not answer", "id", s.ID, "err", err)
 					return
 				}
 				p.mu.Lock()
 				defer p.mu.Unlock()
-				p.known[s.ID] = answer{r, time.Now()}
+				// It read its clock about half way between.
+				p.known[s.ID] = answer{r, time.Now(), time.Duration(r.ClockNs) - (asked+answered)/2}
 			})
 		}
 		wg.Wait()
@@ -71,8 +76,46 @@ func (p *peers) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-p.kick:
+			p.retry()
 		}
 	}
+}
+
+// refresh has every member asked again without delay.
+func (p *peers) refresh() {
+	select {
+	case p.kick <- struct{}{}:
+	default:
+	}
+}
+
+// retry stops connections from sitting out their backoff.
+func (p *peers) retry() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, c := range p.conns {
+		c.ResetConnectBackoff()
+	}
+}
+
+// wait asks until enough holds, but gives up rather than stop the cluster.
+func (p *peers) wait(ctx context.Context, enough func() bool) bool {
+	give := time.After(peerFresh)
+	t := time.NewTicker(20 * time.Millisecond)
+	defer t.Stop()
+	for !enough() {
+		p.refresh()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-give:
+			p.n.log.Warn("too few nodes answer to compare clocks with")
+			return false
+		case <-t.C:
+		}
+	}
+	return true
 }
 
 // ask greets a member over a connection that is kept for next time.
@@ -166,7 +209,7 @@ func (s peerServer) Hello(context.Context, *pb.HelloRequest) (*pb.HelloResponse,
 }
 
 func (n *Node) hello() *pb.HelloResponse {
-	return &pb.HelloResponse{Id: n.cfg.ID, Version: n.fsm.MaxVersion}
+	return &pb.HelloResponse{Id: n.cfg.ID, Version: n.fsm.MaxVersion, ClockNs: n.cfg.Now().UnixNano()}
 }
 
 func (n *Node) members() []raft.Server {
